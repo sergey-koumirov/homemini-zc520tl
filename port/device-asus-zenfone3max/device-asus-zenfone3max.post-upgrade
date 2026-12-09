@@ -1,0 +1,34 @@
+#!/bin/sh
+rc-update -q add homemini-usb-serial default
+rc-update -q add homemini-wifi default
+# the screen repainter is started by homemini-matrix, and only on the old kernel (up to release 29: always)
+rc-update -q del msm-fb-refresher default 2>/dev/null
+# its own package puts it into the first runlevel
+rc-update -q del msm-fb-refresher boot 2>/dev/null
+rc-update -q add homemini-matrix default
+# the power button shuts the box down (busybox acpid runs /etc/acpi/PWRF/00000080)
+rc-update -q add acpid default
+# services of the base system with nothing to do on this box: no swap, the screen's light is
+# the status program's, no radio switch, no suspend to hold off
+for s in postmarketos-zram-swap swapfile backlight rfkill sleep-inhibitor; do
+	rc-update -q del $s default 2>/dev/null
+done
+# the screen has no keyboard: one login prompt on it is kept, five are not
+sed -i 's/^tty[2-6]::respawn/#&/' /etc/inittab
+# the time service reads postmarketOS's own settings again (up to release 28: a file of this package)
+sed -i 's|^cfgfile="/etc/chrony/homemini.conf"|#cfgfile="/etc/chrony/chrony.conf"|' /etc/conf.d/chronyd
+# the kernel reads the clock chip at its start and writes it every eleven minutes; the
+# service that would do the same waits for a tick this chip's driver never sends
+rc-update -q del hwclock boot 2>/dev/null
+# the start partition is checked before it is mounted: it has no journal, and the mount
+# table's 0 ("never") left it marked unchecked after every hard reset
+sed -i 's|^\(UUID=[^ ]* /boot ext2 [^ ]* 0\) 0$|\1 2|' /etc/fstab
+# the log files are limited by logrotate, which cron runs once a day
+rc-update -q add crond default
+# a hung user space restarts the box: the system's watchdog service resets the hardware timer
+# every 10 seconds, and the timer fires after 30 without; until it starts, the kernel resets it
+sed -i -e 's|^#*WATCHDOG_OPTS=.*|WATCHDOG_OPTS="-T 30 -t 10"|' -e 's|^WATCHDOG_DEV=.*|WATCHDOG_DEV="/dev/watchdog"|' /etc/conf.d/watchdog
+rc-update -q add watchdog boot
+# the service log: no old shutdown section at every start, and the first stage's output kept
+rc-update -q add homemini-rclog shutdown
+exit 0

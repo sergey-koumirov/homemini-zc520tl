@@ -1,0 +1,38 @@
+#!/sbin/openrc-run
+# Serial console on the phone's USB port (CDC ACM). macOS cannot use the RNDIS network
+# that the initramfs sets up, but it does see a serial port: /dev/cu.usbmodem*.
+# The sequence is the one stock Android uses for sys.usb.config=acm (init.mt6735.usb.rc).
+
+description="Login prompt on the USB port as a serial device"
+supervisor=supervise-daemon
+command=/sbin/getty
+command_args="-L 115200 ttyGS0 vt100"
+respawn_delay=2
+
+depend() {
+	need localmount
+	after bootmisc
+}
+
+start_pre() {
+	u=/sys/class/android_usb/android0
+	g=/sys/kernel/config/usb_gadget/g1
+	if [ -d "$u" ]; then
+		# 3.18, the vendor's interface: the initramfs hook normally has the serial function up already
+		if ! grep -q acm $u/functions; then
+			echo 0 > $u/enable
+			echo 1 > $u/f_acm/instances
+			echo rndis,acm > $u/functions
+			echo 1 > $u/enable
+		fi
+	elif [ -d "$g" ] && [ ! -e $g/configs/c.1/acm.usb0 ]; then
+		# 7.0, the standard interface: the initramfs sets up the network function only
+		udc=$(cat $g/UDC)
+		echo "" > $g/UDC
+		mkdir $g/functions/acm.usb0 && ln -s $g/functions/acm.usb0 $g/configs/c.1/
+		echo "$udc" > $g/UDC
+	fi
+	i=0
+	while [ ! -c /dev/ttyGS0 ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+	[ -c /dev/ttyGS0 ] || { eerror "no serial function on the USB port"; return 1; }
+}

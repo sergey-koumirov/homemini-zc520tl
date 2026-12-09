@@ -1,0 +1,8 @@
+config LCD_MT6735_SLEEP
+	tristate "MediaTek MT6735 sleep of the bootloader's screen"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	select MFD_SYSCON
+	help
+	  Puts the screen the bootloader left running to sleep and wakes it again,
+	  for phones whose picture path has no display driver in use.
+

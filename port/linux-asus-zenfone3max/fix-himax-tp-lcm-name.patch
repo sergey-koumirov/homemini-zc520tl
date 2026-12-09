@@ -1,0 +1,15 @@
+diff --git a/drivers/input/touchscreen/mediatek/hx852xes/himax_852xES.c b/drivers/input/touchscreen/mediatek/hx852xes/himax_852xES.c
+index 0abcdfa4..ad74f676 100644
+--- a/drivers/input/touchscreen/mediatek/hx852xes/himax_852xES.c
++++ b/drivers/input/touchscreen/mediatek/hx852xes/himax_852xES.c
+@@ -6381,7 +6381,9 @@ static char *find_lcm_name(void)
+ }*/
+ //liqiang@wind-mobi.com 2016830 end
+ 
+-extern char tp_lcm_name[126] ;
++/* the released source lacks tp_lcm_name; the display driver keeps the same name here */
++extern char mtkfb_lcm_name[256];
++#define tp_lcm_name mtkfb_lcm_name
+ static int himax852xes_probe(struct i2c_client *client, const struct i2c_device_id *id)
+ {	
+ 

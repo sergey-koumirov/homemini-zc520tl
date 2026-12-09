@@ -1,0 +1,3 @@
+# Patches must keep their bytes: one of them carries CRLF context lines from the kernel source
+*.patch -text
+*.dtb binary

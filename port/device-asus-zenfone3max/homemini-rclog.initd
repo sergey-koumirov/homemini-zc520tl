@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+# The service manager keeps its temporary log after a shutdown, and savecache would store it
+# for the next start, where it replaces the log then being written (docs/GUIDE.md, 7.15).
+
+description="Keeps the service log's temporary file out of the saved cache"
+
+depend() {
+	before savecache
+}
+
+start() {
+	rm -f "$RC_SVCDIR"/rc.log "$RC_CACHEDIR"/rc.log
+}

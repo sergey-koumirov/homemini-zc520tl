@@ -1,0 +1,54 @@
+diff --git a/drivers/misc/mediatek/Kconfig b/drivers/misc/mediatek/Kconfig
+index bc18a8ea..7fda7ff2 100644
+--- a/drivers/misc/mediatek/Kconfig
++++ b/drivers/misc/mediatek/Kconfig
+@@ -10,6 +10,8 @@ if MEDIATEK_SOLUTION
+ config MTK_PLATFORM
+ 	string "MTK platform name"
+ 
++source "drivers/misc/mediatek/Kconfig.wind"
++
+ config ARCH_MTK_PROJECT
+ 	string "MTK project name"
+ 
+diff --git a/drivers/misc/mediatek/Kconfig.wind b/drivers/misc/mediatek/Kconfig.wind
+new file mode 100644
+index 00000000..96999ea0
+--- /dev/null
++++ b/drivers/misc/mediatek/Kconfig.wind
+@@ -0,0 +1,35 @@
++# Options used by the Wind/ASUS drivers and set in D281L_defconfig,
++# but missing from the Kconfig files of the released source.
++
++config WIND_ASUS_DEMAND_SUPPORT
++	bool "Wind: ASUS demand support"
++
++config WIND_ASUS_BATTERY_LIFE_SUPPORT
++	bool "Wind: ASUS battery life support"
++
++config WIND_ASUS_OTG_3_3_A
++	bool "Wind: ASUS OTG 3.3 A"
++
++config WIND_ASUS_OTG_POWER_SUPPLY_UPDATA
++	bool "Wind: ASUS OTG power supply update"
++
++config WIND_BACKLIGHT_CURVE
++	bool "Wind: backlight curve"
++
++config WIND_DEVICE_INFO
++	bool "Wind: device info"
++
++config MTK_AFS121_SUPPORT
++	bool "MTK AFS121 support"
++
++config MTK_CHARGER_RED_DETECTC_OUT_HIGH
++	bool "MTK charger RED detect out high"
++
++config MTK_LEGACY_EXTSPK
++	bool "MTK legacy external speaker"
++
++config TOUCHSCREEN_HIMAX_I2C
++	bool "Himax touchscreen over I2C"
++
++config MTK_MD_SBP_CUSTOM_VALUE
++	string "MTK modem SBP custom value"

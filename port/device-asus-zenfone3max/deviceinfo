@@ -1,0 +1,32 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Please use double quotes only. You can source this file in shell scripts.
+
+deviceinfo_format_version="0"
+deviceinfo_name="ASUS ZenFone 3 Max (ZC520TL)"
+deviceinfo_manufacturer="ASUS"
+deviceinfo_codename="asus-zenfone3max"
+deviceinfo_year="2016"
+deviceinfo_arch="aarch64"
+
+# Device related
+deviceinfo_chassis="handset"
+deviceinfo_external_storage="true"
+deviceinfo_screen_width="720"
+deviceinfo_screen_height="1280"
+
+# Bootloader related
+# Offsets confirmed with pmbootstrap bootimg_analyze on the stock boot.img (2026-11-30).
+deviceinfo_flash_method="fastboot"
+deviceinfo_flash_fastboot_partition_rootfs="userdata"
+deviceinfo_generate_bootimg="true"
+deviceinfo_flash_offset_base="0x40078000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x03f88000"
+deviceinfo_flash_offset_second="0x00e88000"
+deviceinfo_flash_offset_tags="0x0df88000"
+deviceinfo_flash_pagesize="2048"
+# Kernel 3.18 unpacks gzip only (not the default zstd). To fit the 16 MB boot partition, everything
+# not needed to find the root filesystem (splash, disk encryption, btrfs/xfs tools, on-screen
+# keyboard) goes into a separate initramfs-extra file on the boot subpartition.
+deviceinfo_initfs_compression="gzip"
+deviceinfo_create_initfs_extra="true"

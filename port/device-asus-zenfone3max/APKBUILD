@@ -1,0 +1,80 @@
+# Reference: <https://postmarketos.org/devicepkg>
+maintainer=""
+pkgname=device-asus-zenfone3max
+pkgdesc="ASUS ZenFone 3 Max (ZC520TL)"
+pkgver=1
+pkgrel=33
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="postmarketos-base linux-asus-zenfone3max mkbootimg openmttools firmware-asus-zenfone3max
+	msm-fb-refresher cmatrix terminus-font python3 logrotate"
+makedepends="devicepkg-dev"
+source="deviceinfo kernel-cmdline.conf initfs-hook.sh 00-asus-bootopt.conf homemini-usb-serial.initd homemini-wifi.initd
+	homemini-matrix.initd homemini-matrix.sh homemini-charge.start
+	homemini-status.py homemini-sshd.conf homemini.nft homemini-nm.conf homemini-initfs.files
+	homemini-logrotate.conf homemini-rclog.initd homemini-sysctl.conf"
+install="$pkgname.post-install $pkgname.post-upgrade"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+	# lk only finds bootopt= at the very start of the command line; without it the
+	# 64-bit kernel is started as 32-bit and hangs. This file sorts before 00-base.conf.
+	install -Dm644 "$srcdir"/00-asus-bootopt.conf \
+		"$pkgdir"/usr/lib/kernel-cmdline.d/00-asus-bootopt.conf
+	install -Dm755 "$srcdir"/homemini-usb-serial.initd \
+		"$pkgdir"/etc/init.d/homemini-usb-serial
+	install -Dm755 "$srcdir"/homemini-wifi.initd \
+		"$pkgdir"/etc/init.d/homemini-wifi
+	install -Dm755 "$srcdir"/homemini-matrix.initd \
+		"$pkgdir"/etc/init.d/homemini-matrix
+	install -Dm755 "$srcdir"/homemini-rclog.initd \
+		"$pkgdir"/etc/init.d/homemini-rclog
+	install -Dm755 "$srcdir"/homemini-matrix.sh \
+		"$pkgdir"/usr/libexec/homemini-matrix
+	install -Dm755 "$srcdir"/homemini-status.py \
+		"$pkgdir"/usr/libexec/homemini-status
+	# run at every start by the "local" service
+	install -Dm755 "$srcdir"/homemini-charge.start \
+		"$pkgdir"/etc/local.d/homemini-charge.start
+	# who may log in, and what the firewall lets in (read before the system's own files there)
+	install -Dm644 "$srcdir"/homemini-sshd.conf \
+		"$pkgdir"/etc/ssh/sshd_config.d/60-homemini.conf
+	install -Dm644 "$srcdir"/homemini.nft \
+		"$pkgdir"/etc/nftables.d/05_homemini.nft
+	install -Dm644 "$srcdir"/homemini-nm.conf \
+		"$pkgdir"/etc/NetworkManager/conf.d/60-homemini.conf
+	# what the early start needs besides postmarketOS's own list
+	install -Dm644 "$srcdir"/homemini-initfs.files \
+		"$pkgdir"/usr/share/mkinitfs/files/30-homemini.files
+	# limits for the logs no other package's rule covers
+	install -Dm644 "$srcdir"/homemini-logrotate.conf \
+		"$pkgdir"/etc/logrotate.d/homemini
+	install -Dm644 "$srcdir"/homemini-sysctl.conf \
+		"$pkgdir"/etc/sysctl.d/60-homemini.conf
+}
+
+sha512sums="
+26a39ac862e85efb2da0ad202f14f9ea7aa2031a0b25036648156609481aae7366007524bbcb16672c64a92cd93bb28fbf3556e88cee29b37585c689fe71c5b1  deviceinfo
+0b6575dc921d1f1911c017994a5b784470d9da5d927aaf5d1e9154a1f4102d21a584e3714df399f6566e4d07b48f04ad26760bc57cfa93bec898ede4350e68e4  kernel-cmdline.conf
+8823d4a091cfc15c5775d47f1be51c3bf36545822cfece3b1b1428f9b134f378654e1de33251fcce7bfab225ca746ba94705bbade2a7b85d8e0d7b8508163935  initfs-hook.sh
+d89b08ef9888faae6cb96a378421669e6119023307a3b5a109e18b7f9e2c70e1f8b240ba8f9b9d22d319fa28e416565d06074d34382f482c9b037b7ab3f4861c  00-asus-bootopt.conf
+4c336dd25bcfbc93d66f9c37ae0b01ec5a21c4076826a1aca66a0e7fb00203a2817d5ffc254dc88b4c60231c711d58ddfbbdd2f934006d535e7b35878bb32ebd  homemini-usb-serial.initd
+f5bcb407535c8ef0b27fa33f5aedb5b500a083dcdcfcb8aed9afc07059fa5d294f612161eb2bb541682ad221bb9988f614c7bd02117c55549221c8d054c17e93  homemini-wifi.initd
+1dfeaeb95bdf3af0814c5f373842e2addee3e3d17901f4c855d153dabc042b93abf66de23949b4b81d1febf2cc0ebc7a3c7cba00225532a4f3cd415474875916  homemini-matrix.initd
+19b687f5172f87398337113a8b1a6f192c4a595ba63746ec841214aaa8ec1ad971f5ada2748f2c186afed472def8a4dfa5909020a45cb6c53d160d1df95befca  homemini-matrix.sh
+55e7cef78da5186252e255792e36f77945e92c1c2a6c2429a704c4484eab3c201a5c3c3a9128adc091d422b3032292f4968fba494920ba49713adebcab8cdce1  homemini-charge.start
+d91ee6e2c7fe9f48990d34bce0690f346deca7a82ec0894b2021c0a00cdadf16d3852b1e61951461986bbf56314f312e5975b4529de99d99700491f364006699  homemini-status.py
+54d76cf494ae530c33614701e7f9544c07df8585f865d14e2d059021535561bfddc99b640885253122adf3242418e916aa92d9634cb26ad82170d0a0758ace59  homemini-sshd.conf
+aadd17477a8692ec57dbefd7bce4f8c395f613e95cf8ed9c93a78613c75ce0035c3c4aee0e2b4c3fd574e98df47389e150b96ada35f99bdea39c894e84205044  homemini.nft
+f8ba9a573a6f9576c1cc46630606c8cbcb2f9809cf81837a7a5592404e67b72aa8729e3c5d96dede3f5248e42753b2cbd226dd8187117e50dd2775140bbe787e  homemini-nm.conf
+9871ee12e032053d7fbb076edb70fb5492b8518f99ddfeb3f3cba1705374bf37f3b0f3aad37646f5e79a449f9645773b16b773e2dab2be5bf9e80ea6ef19976b  homemini-initfs.files
+f4be9dd11532cbb3f97061a995dd27ffd8d63739be4c6d6c4bf4e6d3266456d9184f681e03dcc24f75182a92f1442b8b5bfc0e6cb19369747204745290af7d32  homemini-logrotate.conf
+74f4f5c7009cb257839c161f5f840c247d563bf991424c366041e4d3ec3e52fb650688620443ef3be9a6a756a20b00ca2819d29cc7f73c5ef635e560a2895f5d  homemini-rclog.initd
+c6a7c22d481c0573205d9c280783e945a977ec9d408599d2b8844b471a3f46f54aabc2bcf954592d84bb76441e351612e1dee70a3dd2ec7347efc9647eb605a3  homemini-sysctl.conf
+"

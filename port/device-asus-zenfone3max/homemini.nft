@@ -1,0 +1,16 @@
+# HomeMini: what may come in. Read after the base rules of /etc/nftables.nft (own traffic,
+# answers, ping, IPv6 housekeeping) and before the system's other files in this folder,
+# whose openings (file sharing apps, hotspot) are never reached past the last line here.
+table inet filter {
+	chain input {
+		iifname "usb*" accept comment "HomeMini: the cable is the way back in"
+		ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } tcp dport 22 accept comment "HomeMini: SSH from private networks"
+		ip6 saddr { fe80::/10, fc00::/7 } tcp dport 22 accept comment "HomeMini: SSH from private networks"
+		ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } udp dport 5353 accept comment "HomeMini: the name homemini.local"
+		ip6 saddr { fe80::/10, fc00::/7 } udp dport 5353 accept comment "HomeMini: the name homemini.local"
+		drop comment "HomeMini: nothing else"
+	}
+	chain forward {
+		drop comment "HomeMini: the box passes nothing on"
+	}
+}

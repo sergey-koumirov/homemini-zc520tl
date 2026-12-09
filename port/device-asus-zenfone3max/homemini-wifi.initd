@@ -1,0 +1,51 @@
+#!/sbin/openrc-run
+# Wi-Fi of the MT6625L combo chip, in the order stock Android uses (init.connectivity.rc):
+# the loader once, the launcher kept running, then the Wi-Fi function switched on.
+
+description="MediaTek Wi-Fi bring-up"
+supervisor=supervise-daemon
+command=/usr/bin/mtdaemon
+command_args="-p /vendor/firmware"
+output_log=/var/log/mtdaemon.log
+error_log=/var/log/mtdaemon.log
+
+depend() {
+	need localmount
+	after udev-settle
+}
+
+start_pre() {
+	# calibration and the MAC address: the driver reads /data/nvram/APCFG/APRDEB/WIFI
+	mkdir -p /data/nvram
+	if ! mountpoint -q /data/nvram; then
+		p=$(grep -l '^PARTNAME=nvdata$' /sys/class/block/*/uevent | head -n1)
+		if [ -n "$p" ]; then
+			mount -o ro "/dev/$(basename "$(dirname "$p")")" /data/nvram
+		else
+			ewarn "no nvdata partition: Wi-Fi runs with default calibration"
+		fi
+	fi
+	# a second run of the loader crashes the phone; -safe skips it when the devices exist
+	mtinit -safe
+	i=0
+	while [ ! -c /dev/stpwmt ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+	[ -c /dev/stpwmt ]
+}
+
+start_post() {
+	i=0
+	while [ ! -c /dev/wmtWifi ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+	# the launcher first powers the chip on and patches it; until then the switch refuses
+	sleep 5
+	i=0
+	until echo 1 > /dev/wmtWifi 2>/dev/null; do
+		i=$((i + 1))
+		[ $i -ge 10 ] && return 1
+		sleep 3
+	done
+}
+
+stop_pre() {
+	echo 0 > /dev/wmtWifi 2>/dev/null
+	return 0
+}

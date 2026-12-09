@@ -1,0 +1,26 @@
+pkgname=openmttools
+pkgver=0_git20200803
+pkgrel=0
+_commit="ef35f769d211a2942a6783410b58bd824dd363f9"
+pkgdesc="Open replacements for MediaTek's wmt_loader and launcher (mtinit, mtdaemon)"
+url="https://gitlab.com/Dahrkael/openmttools"
+arch="aarch64"
+license="MIT"
+options="!check"
+source="$pkgname-$_commit.tar.gz::https://gitlab.com/Dahrkael/openmttools/-/archive/$_commit/openmttools-$_commit.tar.gz
+	full-patch-path.patch
+	"
+builddir="$srcdir/openmttools-$_commit"
+
+build() {
+	make CC="${CC:-gcc}" CFLAGS="$CFLAGS -I."
+}
+
+package() {
+	install -Dm755 bin/mtinit "$pkgdir"/usr/bin/mtinit
+	install -Dm755 bin/mtdaemon "$pkgdir"/usr/bin/mtdaemon
+}
+sha512sums="
+a196eb3427dfe8c80dbc84c9616439026775a0333aa4978c8767d690c86db30da8d29534093d93d10acfd00d8408e112618268a2194db8b672cfd8ce47517b94  openmttools-ef35f769d211a2942a6783410b58bd824dd363f9.tar.gz
+572d014dac7e2b934ac10cbd0c79f828f618fd18eeb94143055b08656ea0d6bbc06eba5e039ac16096b2a8d3f9c60311af58936bbdcb52e0ba842c85eb4ca3b1  full-patch-path.patch
+"

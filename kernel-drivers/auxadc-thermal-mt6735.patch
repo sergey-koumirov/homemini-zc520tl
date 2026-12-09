@@ -1,0 +1,138 @@
+--- a/drivers/thermal/mediatek/auxadc_thermal.c
++++ b/drivers/thermal/mediatek/auxadc_thermal.c
+@@ -296,6 +296,16 @@
+ #define MT8365_TS2 1
+ #define MT8365_TS3 2
+ 
++/* MT6735 and MT6737 */
++#define MT6735_TEMP_AUXADC_CHANNEL	11
++#define MT6735_CALIBRATION		165
++#define MT6735_NUM_CONTROLLER		1
++#define MT6735_NUM_ZONES		3
++#define MT6735_NUM_SENSORS		3
++#define MT6735_TS1			0
++#define MT6735_TS2			1
++#define MT6735_TS3			2
++
+ struct mtk_thermal;
+ 
+ struct thermal_bank_cfg {
+@@ -350,6 +360,22 @@
+ 	int (*raw_to_mcelsius)(struct mtk_thermal *mt, int sensno, s32 raw);
+ };
+ 
++/* MT6735 thermal sensor data: one sensor in each bank, as in MediaTek's 3.18 kernel */
++static const int mt6735_bank_data[MT6735_NUM_ZONES][1] = {
++	{ MT6735_TS2 },		/* processor */
++	{ MT6735_TS1 },		/* rest of the chip, graphics */
++	{ MT6735_TS3 },		/* modem */
++};
++
++static const int mt6735_msr[] = { TEMP_MSR0 };
++static const int mt6735_adcpnp[] = { TEMP_ADCPNP0 };
++static const int mt6735_mux_values[MT6735_NUM_SENSORS] = { 0, 1, 2 };
++static const int mt6735_tc_offset[MT6735_NUM_CONTROLLER] = { 0x0, };
++
++static const int mt6735_vts_index[MT6735_NUM_SENSORS] = {
++	VTS1, VTS2, VTS3
++};
++
+ /* MT8183 thermal sensor data */
+ static const int mt8183_bank_data[MT8183_NUM_SENSORS] = {
+ 	MT8183_TS1, MT8183_TS2, MT8183_TS3, MT8183_TS4, MT8183_TS5, MT8183_TSABB
+@@ -695,6 +721,40 @@
+ 	.apmixed_buffer_ctl_set = BIT(0),
+ };
+ 
++/*
++ * The MT6735 and MT6737 have three banks with one sensor each. The bootloader leaves the
++ * sensors' buffer switched off (TS_CON1 bits 5:4).
++ */
++static const struct mtk_thermal_data mt6735_thermal_data = {
++	.auxadc_channel = MT6735_TEMP_AUXADC_CHANNEL,
++	.num_banks = MT6735_NUM_ZONES,
++	.num_sensors = MT6735_NUM_SENSORS,
++	.vts_index = mt6735_vts_index,
++	.cali_val = MT6735_CALIBRATION,
++	.num_controller = MT6735_NUM_CONTROLLER,
++	.controller_offset = mt6735_tc_offset,
++	.need_switch_bank = true,
++	.bank_data = {
++		{
++			.num_sensors = 1,
++			.sensors = mt6735_bank_data[0],
++		}, {
++			.num_sensors = 1,
++			.sensors = mt6735_bank_data[1],
++		}, {
++			.num_sensors = 1,
++			.sensors = mt6735_bank_data[2],
++		},
++	},
++	.msr = mt6735_msr,
++	.adcpnp = mt6735_adcpnp,
++	.sensor_mux_values = mt6735_mux_values,
++	.version = MTK_THERMAL_V1,
++	.apmixed_buffer_ctl_reg = APMIXED_SYS_TS_CON1,
++	.apmixed_buffer_ctl_mask = (u32)~GENMASK(5, 4),
++	.apmixed_buffer_ctl_set = 0,
++};
++
+ static bool mtk_thermal_temp_is_valid(int temp)
+ {
+ 	return (temp >= MT8173_TEMP_MIN) && (temp <= MT8173_TEMP_MAX);
+@@ -717,7 +777,8 @@
+ 
+ 	tmp = 203450520 << 3;
+ 	tmp /= mt->conf->cali_val + mt->o_slope;
+-	tmp /= 10000 + mt->adc_ge;
++	/* the gain error is stored around 512, in 1/4096: so MediaTek's own code reads it */
++	tmp /= 10000 + (mt->adc_ge - 512) * 10000 / 4096;
+ 	tmp *= raw - mt->vts[sensno] - 3350;
+ 	tmp >>= 3;
+ 
+@@ -870,6 +931,21 @@
+ 	.get_temp = mtk_read_temp,
+ };
+ 
++static int mtk_read_bank_temp(struct thermal_zone_device *tz, int *temperature)
++{
++	struct mtk_thermal_bank *bank = thermal_zone_device_priv(tz);
++
++	mtk_thermal_get_bank(bank);
++	*temperature = mtk_thermal_bank_temperature(bank);
++	mtk_thermal_put_bank(bank);
++
++	return 0;
++}
++
++static const struct thermal_zone_device_ops mtk_thermal_bank_ops = {
++	.get_temp = mtk_read_bank_temp,
++};
++
+ static void mtk_thermal_init_bank(struct mtk_thermal *mt, int num,
+ 				  u32 apmixed_phys_base, u32 auxadc_phys_base,
+ 				  int ctrl_id)
+@@ -1134,6 +1210,10 @@
+ 
+ static const struct of_device_id mtk_thermal_of_match[] = {
+ 	{
++		.compatible = "mediatek,mt6735-thermal",
++		.data = (void *)&mt6735_thermal_data,
++	},
++	{
+ 		.compatible = "mediatek,mt8173-thermal",
+ 		.data = (void *)&mt8173_thermal_data,
+ 	},
+@@ -1294,6 +1374,11 @@
+ 	if (ret)
+ 		dev_warn(&pdev->dev, "error in thermal_add_hwmon_sysfs");
+ 
++	/* one zone more for each bank the device tree asks for: sensor numbers from 1 */
++	for (i = 0; i < mt->conf->num_banks; i++)
++		devm_thermal_of_zone_register(&pdev->dev, i + 1, &mt->banks[i],
++					      &mtk_thermal_bank_ops);
++
+ 	return 0;
+ }
+ 

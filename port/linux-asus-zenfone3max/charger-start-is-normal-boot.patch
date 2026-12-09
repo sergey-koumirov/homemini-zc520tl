@@ -1,0 +1,14 @@
+diff --git a/drivers/misc/mediatek/boot/mt_boot_common.c b/drivers/misc/mediatek/boot/mt_boot_common.c
+index cc5a544f..1bada6c8 100644
+--- a/drivers/misc/mediatek/boot/mt_boot_common.c
++++ b/drivers/misc/mediatek/boot/mt_boot_common.c
+@@ -64,6 +64,9 @@ static int __init dt_get_boot_common(unsigned long node, const char *uname, int
+ 
+ 	if (tags) {
+ 		g_boot_mode = tags->bootmode;
++		/* a start by plugging in the charger is an ordinary start for a headless box */
++		if (g_boot_mode == KERNEL_POWER_OFF_CHARGING_BOOT || g_boot_mode == LOW_POWER_OFF_CHARGING_BOOT)
++			g_boot_mode = NORMAL_BOOT;
+ 		atomic_set(&g_boot_status, 1);
+ 	} else {
+ 		pr_warn("'atag,boot' is not found\n");

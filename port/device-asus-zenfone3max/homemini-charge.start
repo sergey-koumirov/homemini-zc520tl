@@ -1,0 +1,7 @@
+#!/bin/sh
+# The 3.18 kernel takes a computer's USB port for a "charging host" and then leaves the charger
+# chip's input limit at its default of 100 mA, less than the running phone uses, so the battery
+# drains on the cable. Register 0x10 = 0x6d keeps the vendor's values and sets the limit to 500 mA.
+a=/sys/devices/platform/ncp1854-user/ncp1854_access
+[ -e "$a" ] && echo "10 6d" > "$a"
+exit 0

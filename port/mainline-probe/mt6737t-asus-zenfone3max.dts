@@ -1,0 +1,468 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * ASUS ZenFone 3 Max (ZC520TL, ASUS_X008D, vendor project E281L).
+ * Probe-level device tree: serial, PMIC, internal storage and USB only.
+ * Derived from mt6737t-samsung-grandpplte.dts (same SoC) by Yassine Oudjana.
+ */
+
+/dts-v1/;
+
+#include "mt6735.dtsi"
+#include "mt6328.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/pinctrl/mediatek,mt6735-pinctrl.h>
+
+/ {
+	model = "ASUS ZenFone 3 Max (ZC520TL)";
+	compatible = "asus,x008d",
+		     "mediatek,mt6737t",
+		     "mediatek,mt6735";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		stdout-path = "serial0:115200n8";
+
+		/*
+		 * The picture the bootloader left running: its first layer, as read from the
+		 * display registers under this kernel (address, 2944 bytes a line, blue first).
+		 * It lies above the memory the bootloader hands to Linux.
+		 */
+		framebuffer@bb330000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0xbb330000 0 0x398000>;
+			width = <720>;
+			height = <1280>;
+			stride = <2944>;
+			format = "a8r8g8b8";
+			/*
+			 * What the bootloader's display path runs on, and the backlight. Without
+			 * these the kernel switches them off as unused; with the bus clock
+			 * (smi_common) off, the next read of a multimedia register hangs it, and
+			 * with the memory mapper's (m4u) off, no frame is ever finished.
+			 */
+			clocks = <&mmsys CLK_MM_SMI_COMMON>, <&mmsys CLK_MM_SMI_LARB0>,
+				 <&mmsys CLK_MM_DISP_OVL0>, <&mmsys CLK_MM_DISP_RDMA0>,
+				 <&mmsys CLK_MM_DISP_COLOR>, <&mmsys CLK_MM_DISP_AAL>,
+				 <&mmsys CLK_MM_DISP_GAMMA>, <&mmsys CLK_MM_DSI_ENGINE>,
+				 <&mmsys CLK_MM_DSI_DIGITAL>, <&pericfg CLK_PERI_DISP_PWM>,
+				 <&infracfg CLK_INFRA_M4U>;
+		};
+	};
+
+	/* the bootloader rewrites this node with the real layout (two banks, about 1.9 GB) */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0x40000000>;
+	};
+
+	/*
+	 * The screen's sleep. The picture path has no driver here (see &spm below); this one only
+	 * stops and restarts the bootloader's picture: the link to the panel and its clock generator.
+	 */
+	screen-sleep@14011000 {
+		compatible = "mediatek,mt6735-screen-sleep";
+		reg = <0 0x14011000 0 0x1000>, <0 0x14017000 0 0x1000>;
+		mediatek,mmsys = <&mmsys>;
+	};
+
+	/* The screen's light. The status program switches it off when nobody looks. */
+	backlight {
+		compatible = "pwm-backlight";
+		/* the bootloader's own setting: 26 MHz divided into 1024 steps */
+		pwms = <&disp_pwm 0 39385>;
+		brightness-levels = <0 255>;
+		num-interpolated-steps = <255>;
+		default-brightness-level = <255>;
+	};
+
+	/*
+	 * Charge to 4.1 V only: the box lives on its charger, and a cell held at its full
+	 * 4.35 V for months swells. 1 A is well inside what the cell takes.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		constant-charge-current-max-microamp = <1000000>;
+		constant-charge-voltage-max-microvolt = <4100000>;
+		charge-term-current-microamp = <200000>;
+		/* no charging outside this; the charger driver asks the battery driver */
+		operating-range-celsius = <0 45>;
+		/* with no cable the charger driver switches the box off below this */
+		voltage-min-design-microvolt = <3400000>;
+	};
+
+	reserved-memory {
+		/*
+		 * Same address and zone sizes as the 3.18 kernel uses, so that kernel can read
+		 * this kernel's console log after a failed start. Without the sizes nothing is kept.
+		 */
+		ramoops@43f10000 {
+			compatible = "ramoops";
+			reg = <0 0x43f10000 0 0xe0000>;
+			record-size = <0x1000>;
+			console-size = <0x10000>;
+			ftrace-size = <0x1000>;
+			pmsg-size = <0x10000>;
+		};
+	};
+};
+
+/*
+ * The two volume buttons: keys 0 and 1 of the processor's keypad block, as in the stock device
+ * tree. The power button is the power chip's (mt6328_keys).
+ */
+/ {
+	soc {
+		keypad@10003000 {
+			compatible = "mediatek,mt6735-keypad", "mediatek,mt6779-keypad";
+			reg = <0 0x10003000 0 0x1000>;
+			interrupts = <GIC_SPI 164 IRQ_TYPE_EDGE_FALLING>;
+			clocks = <&infracfg CLK_INFRA_KP>;
+			clock-names = "kpd";
+			keypad,num-rows = <1>;
+			keypad,num-columns = <2>;
+			linux,keymap = <MATRIX_KEY(0, 0, KEY_VOLUMEDOWN)
+					MATRIX_KEY(0, 1, KEY_VOLUMEUP)>;
+			/* the bootloader's own setting */
+			debounce-delay-ms = <32>;
+		};
+	};
+};
+
+/*
+ * The radio block (Wi-Fi, Bluetooth, GPS, FM in one) for the vendor's driver stack, which
+ * finds these nodes by their compatible strings. Addresses and interrupts are those of the
+ * stock device tree.
+ */
+/ {
+	soc {
+		/*
+		 * Serial-like link between the main processor and the radio's own processor.
+		 * Not "mediatek,mtk-btif": the kernel's own serial driver claims that name, and
+		 * the vendor driver then starts without its device.
+		 */
+		btif@1100c000 {
+			compatible = "mediatek,btif";
+			reg = <0 0x1100c000 0 0x1000>;
+			interrupts = <GIC_SPI 90 IRQ_TYPE_LEVEL_LOW>;
+			clocks = <&pericfg CLK_PERI_BTIF>, <&pericfg CLK_PERI_APDMA>;
+			clock-names = "main", "apdmac";
+		};
+
+		btif_tx@11000880 {
+			compatible = "mediatek,btif_tx";
+			reg = <0 0x11000880 0 0x80>;
+			interrupts = <GIC_SPI 113 IRQ_TYPE_LEVEL_LOW>;
+		};
+
+		btif_rx@11000900 {
+			compatible = "mediatek,btif_rx";
+			reg = <0 0x11000900 0 0x80>;
+			interrupts = <GIC_SPI 114 IRQ_TYPE_LEVEL_LOW>;
+		};
+
+		/*
+		 * Radio registers, reset register, bus configuration, power controller. No
+		 * power-domains property: the driver works the radio's power switch itself, see
+		 * its mtk_wcn_consys_power_on().
+		 */
+		consys@18070000 {
+			compatible = "mediatek,mt6735-consys";
+			reg = <0 0x18070000 0 0x200>,
+			      <0 0x10212000 0 0x100>,
+			      <0 0x10000000 0 0x2000>,
+			      <0 0x10006000 0 0x1000>;
+			interrupts = <GIC_SPI 227 IRQ_TYPE_LEVEL_LOW>,
+				     <GIC_SPI 225 IRQ_TYPE_LEVEL_LOW>;
+			clocks = <&infracfg CLK_INFRA_CONNMCU_BUS>;
+			clock-names = "bus";
+			vcn18-supply = <&mt6328_vcn18_reg>;
+			vcn28-supply = <&mt6328_vcn28_reg>;
+			vcn33_bt-supply = <&mt6328_vcn33_bt_reg>;
+			vcn33_wifi-supply = <&mt6328_vcn33_wifi_reg>;
+		};
+
+		wifi@180f0000 {
+			compatible = "mediatek,wifi";
+			reg = <0 0x180f0000 0 0x5c>;
+			interrupts = <GIC_SPI 226 IRQ_TYPE_LEVEL_LOW>;
+			clocks = <&pericfg CLK_PERI_APDMA>;
+			clock-names = "wifi-dma";
+		};
+
+		/*
+		 * The chip's temperature sensors. The sensor block reads them through the
+		 * measuring converter by itself; the converter's node gives only its address.
+		 * The factory calibration is three words of the fuse block.
+		 */
+		auxadc: adc@11001000 {
+			reg = <0 0x11001000 0 0x1000>;
+		};
+
+		efuse@10206000 {
+			compatible = "mediatek,efuse";
+			reg = <0 0x10206000 0 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			thermal_calibration: calib@19c {
+				reg = <0x19c 0xc>;
+			};
+		};
+
+		thermal: thermal@1100b000 {
+			compatible = "mediatek,mt6735-thermal";
+			reg = <0 0x1100b000 0 0x1000>;
+			clocks = <&pericfg CLK_PERI_THERM>, <&pericfg CLK_PERI_AUXADC>;
+			clock-names = "therm", "auxadc";
+			resets = <&pericfg MT6735_PERI_RST0_THERM>;
+			mediatek,auxadc = <&auxadc>;
+			mediatek,apmixedsys = <&apmixedsys>;
+			nvmem-cells = <&thermal_calibration>;
+			nvmem-cell-names = "calibration-data";
+			/* 0: the hottest of the three; 1 to 3: processor, graphics, modem */
+			#thermal-sensor-cells = <1>;
+		};
+	};
+
+	thermal-zones {
+		/* the hottest of the chip's three sensors: processor, graphics, modem */
+		soc-thermal {
+			polling-delay-passive = <1000>;
+			polling-delay = <2000>;
+			thermal-sensors = <&thermal 0>;
+
+			trips {
+				/* the box switches itself off; MediaTek's 3.18 kernel resets at 117 */
+				soc_crit: soc-crit {
+					temperature = <99000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		/* the three on their own, read on demand */
+		cpu-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&thermal 1>;
+		};
+
+		gpu-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&thermal 2>;
+		};
+
+		modem-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&thermal 3>;
+		};
+	};
+};
+
+/* memory shared with the radio's processor; the vendor stack looks for this name */
+&consys_mem {
+	compatible = "mediatek,consys-reserve-memory";
+};
+
+/*
+ * The firmware starts a core only halfway: after its CPU_ON the kernel has to switch the
+ * core's power on. kernel-drivers/mt6735_smp.c does both.
+ */
+&cpu1 {
+	enable-method = "mediatek,mt6735-smp";
+	next-level-cache = <&l2>;
+};
+
+&cpu2 {
+	enable-method = "mediatek,mt6735-smp";
+	next-level-cache = <&l2>;
+};
+
+&cpu3 {
+	enable-method = "mediatek,mt6735-smp";
+	next-level-cache = <&l2>;
+};
+
+/*
+ * The caches as the chip itself reports them: one level per core, a second level shared by all
+ * four. Sizes are left out: they were not read from this chip.
+ */
+&cpu0 {
+	next-level-cache = <&l2>;
+};
+
+/ {
+	cpus {
+		l2: l2-cache {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+		};
+	};
+};
+
+/*
+ * Parts of the picture and video path that wait for the display's power domain, which this
+ * tree leaves out; switched off, they do not fill the log with their waiting.
+ */
+&m4u {
+	status = "disabled";
+};
+
+&smi_common {
+	status = "disabled";
+};
+
+&smi_larb0 {
+	status = "disabled";
+};
+
+&smi_larb1 {
+	status = "disabled";
+};
+
+&smi_larb2 {
+	status = "disabled";
+};
+
+&smi_larb3 {
+	status = "disabled";
+};
+
+&i2c1 {
+	status = "okay";
+
+	vbus-supply = <&mt6328_vio18_reg>;
+
+	/* found at this address under the stock kernel, as "swithing_charger" */
+	charger@36 {
+		compatible = "onnn,ncp1854";
+		reg = <0x36>;
+
+		monitored-battery = <&battery>;
+		/*
+		 * At 500 mA the running phone uses nearly all of it on this kernel, and with
+		 * Wi-Fi on the battery barely gains at 800 mA either. Changeable at run time.
+		 */
+		input-current-limit-microamp = <1000000>;
+	};
+};
+
+/*
+ * The clock chip inside the power chip. It keeps the time while the phone is off; without it
+ * every start begins in 1970 and waits for the network. Registers as in MT6323.
+ */
+&mt6328 {
+	rtc {
+		compatible = "mediatek,mt6328-rtc", "mediatek,mt6323-rtc";
+	};
+};
+
+&mt6328_keys {
+	status = "okay";
+	power-off-time-sec = <10>;
+};
+
+&pwrap {
+	status = "okay";
+};
+
+/*
+ * The display block is left exactly as the bootloader set it up. Listed here, the kernel
+ * would run its power-on sequence at start, which resets the block: every display register
+ * read zero afterwards and the screen went black. There is no panel driver for this phone,
+ * so the bootloader's running picture is all there is.
+ */
+&spm {
+	/delete-node/ power-domain@MT6735_POWER_DOMAIN_DIS;
+};
+
+/* the light's block belongs to that power domain, which this tree does not describe */
+&disp_pwm {
+	/delete-property/ power-domains;
+	status = "okay";
+};
+
+/* with its interrupt the driver sets the hardware to half the time, exactly its own feeding period */
+&toprgu {
+	/delete-property/ interrupts;
+};
+
+/*
+ * The USB PHY's 3.3 V supply. Nothing claims it in this tree, so the kernel switches it off
+ * 30 seconds after start and the phone drops off the bus.
+ */
+&mt6328_vusb33_reg {
+	regulator-always-on;
+};
+
+/*
+ * Supply of the chip's measuring converter. Switched off 30 seconds after start otherwise,
+ * after which the battery voltage reads as full scale.
+ */
+&mt6328_vaux18_reg {
+	regulator-always-on;
+};
+
+/*
+ * Supply of the second clock output. On under the 3.18 kernel (switched by hardware there),
+ * off under this one unless kept on here. Whether Wi-Fi needs it is not proven: it was added
+ * while the radio did not answer, and the fix that made it answer was another one (the cold
+ * start in the driver). Kept, because it matches the working 3.18 state.
+ */
+&mt6328_vtcxo_1_reg {
+	regulator-always-on;
+};
+
+/* Analog supply of the chip's current gauge: without it the gauge never delivers a reading */
+&mt6328_vaud28_reg {
+	regulator-always-on;
+};
+
+/* 2.8 V I/O rail, on under the stock kernel; kept on until its users are known */
+&mt6328_vio28_reg {
+	regulator-always-on;
+};
+
+&mmc0 {
+	status = "okay";
+
+	vmmc-supply = <&mt6328_vemc33_reg>;
+	vqmmc-supply = <&mt6328_vio18_reg>;
+
+	bus-width = <8>;
+	max-frequency = <20000000>;
+	cap-mmc-highspeed;
+	non-removable;
+	/* built-in storage: no asking it at every start whether it is an SD card */
+	no-sd;
+	no-sdio;
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&usb2 {
+	status = "okay";
+
+	usb_con: connector {
+		compatible = "usb-b-connector";
+		type = "micro";
+	};
+};
+
+&usb2phy {
+	status = "okay";
+};

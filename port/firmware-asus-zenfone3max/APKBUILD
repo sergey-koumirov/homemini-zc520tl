@@ -1,0 +1,24 @@
+# The four files are not distributed here: they are copied from the phone's own stock
+# system (/vendor/firmware) into this folder before building.
+pkgname=firmware-asus-zenfone3max
+pkgver=1
+pkgrel=0
+pkgdesc="Wi-Fi firmware of the ASUS ZenFone 3 Max, taken from the phone itself"
+url="https://www.asus.com"
+arch="aarch64"
+license="proprietary"
+options="!check !strip !archcheck !tracedeps"
+source="ROMv2_lm_patch_1_0_hdr.bin ROMv2_lm_patch_1_1_hdr.bin WIFI_RAM_CODE_6735 WMT_SOC.cfg"
+
+package() {
+	# the kernel's drivers open these by fixed Android paths
+	for f in $source; do
+		install -Dm644 "$srcdir/$f" "$pkgdir/vendor/firmware/$f"
+	done
+}
+sha512sums="
+277034ca8f3413401f5225a48114b4e0d5365f28fd77d0e950387bb5e00b7b88df383344a695ef10ac7595b2444f4d07cfe0e3671c5517d375a8001977337731  ROMv2_lm_patch_1_0_hdr.bin
+6f4da65eaf0158300d620544130516c0bb8f031019b6426af5dd4d15f2ea271e9f382b1c110cef3bd61627e6030eb809e1e3aa19e2f7eba38aa2249df21e0a33  ROMv2_lm_patch_1_1_hdr.bin
+0b666ea7062548e175a3c4996517ca95d90174ee8397b12b72d11cc5319a5cfaf24e62b6a2be97380e89beb7606951999cf7f29951b5634dfd85e53fdac435f4  WIFI_RAM_CODE_6735
+44cfeb44a010aff2383dea3ee741beef346579f001063356483f1af1d5e30692bfc9422314589d9dcbdd02dd1778757e15be5bfd7cecf2dd36beec6195a39b26  WMT_SOC.cfg
+"

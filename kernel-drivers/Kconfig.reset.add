@@ -1,0 +1,6 @@
+config POWER_RESET_MT6328
+	tristate "MediaTek MT6328 power-off"
+	depends on MFD_MT6397
+	help
+	  Switches the system off through the MT6328 power-management chip.
+

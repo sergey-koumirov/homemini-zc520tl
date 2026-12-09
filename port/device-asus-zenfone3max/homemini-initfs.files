@@ -1,0 +1,4 @@
+# the helper that postmarketOS's own mdev rules in the initramfs call for every storage partition
+/usr/lib/mdev/persistent-storage:/lib/mdev/persistent-storage
+# kernel 7.0 has everything built in; with its index the module loader knows that
+/lib/modules/*/modules.builtin*!optional

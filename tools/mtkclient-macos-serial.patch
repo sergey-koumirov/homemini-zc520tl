@@ -1,0 +1,46 @@
+diff --git a/mtkclient/Library/Connection/seriallib.py b/mtkclient/Library/Connection/seriallib.py
+index 1ae208f..326ddd9 100644
+--- a/mtkclient/Library/Connection/seriallib.py
++++ b/mtkclient/Library/Connection/seriallib.py
+@@ -203,6 +203,10 @@ class SerialClass(DeviceClass):
+         # print("Reading {} bytes".format(resplen))
+         if timeout == 0 and maxtimeout != 0:
+             timeout = maxtimeout / 1000  # Some code calls this with ms delays, some with seconds.
++        elif timeout == 0:
++            # HomeMini: reads without an explicit timeout waited only 20 ms, too short for slow answers
++            import os
++            timeout = float(os.environ.get("MTK_SERIAL_TIMEOUT", "0"))
+         if timeout < 0.02:
+             timeout = 0.02
+         if resplen is None:
+diff --git a/mtkclient/Library/DA/mtk_da_handler.py b/mtkclient/Library/DA/mtk_da_handler.py
+index a7ef654..b6d3320 100644
+--- a/mtkclient/Library/DA/mtk_da_handler.py
++++ b/mtkclient/Library/DA/mtk_da_handler.py
+@@ -1451,7 +1451,8 @@ class DaHandler(metaclass=LogBase):
+                              filename=os.path.join(directory, f"dump_dram_{hex(dramaddr)}.bin"), registers=False)
+             elif subcmd == "poke":
+                 addr = getint(args.address)
+-                filename = args.filename
++                # HomeMini: inside "multi" the poke arguments carry no filename attribute
++                filename = getattr(args, "filename", None)
+                 data = args.data
+                 self.da_poke(addr=addr, data=data, filename=filename)
+             elif subcmd == "generatekeys":
+diff --git a/mtkclient/Library/Port.py b/mtkclient/Library/Port.py
+index 2c194b0..c18b109 100644
+--- a/mtkclient/Library/Port.py
++++ b/mtkclient/Library/Port.py
+@@ -94,6 +94,12 @@ class Port(metaclass=LogBase):
+                     v = ep_in(1, timeout=20)  # Do not wait 1 sec, bootloader is only active for 0.3 sec.
+                     if len(v) == 1 and v[0] == ~(startcmd[i]) & 0xFF:
+                         i += 1
++                    elif os.environ.get("MTK_BROM_SYNCED") == "1" and i == 0 and len(v) == 1 and v[0] == startcmd[0]:
++                        # HomeMini: a boot ROM already past its start sequence echoes the byte back;
++                        # it is in its command loop, so carry on without a new start sequence
++                        time.sleep(0.3)
++                        self.cdc.flush()
++                        break
+                     else:
+                         i = 0
+             self.info("Device detected :)")

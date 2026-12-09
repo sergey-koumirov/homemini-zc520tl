@@ -1,0 +1,14 @@
+diff --git a/drivers/misc/mediatek/video/common/mtkfb.c b/drivers/misc/mediatek/video/common/mtkfb.c
+index 10acf915..1174d8a4 100644
+--- a/drivers/misc/mediatek/video/common/mtkfb.c
++++ b/drivers/misc/mediatek/video/common/mtkfb.c
+@@ -243,7 +243,8 @@ static int mtkfb_setcolreg(u_int regno, u_int red, u_int green,
+ 	MSG_FUNC_ENTER();
+ 
+ 	bpp = info->var.bits_per_pixel;
+-	m = 1 << bpp;
++	/* was 1 << bpp: with 32 bpp that is 1 on arm64, so only black was ever set and fbcon text was invisible */
++	m = 16;
+ 	if (regno >= m) {
+ 		r = -EINVAL;
+ 		goto exit;

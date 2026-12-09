@@ -1,0 +1,1519 @@
+diff -ruN a/Kconfig b/Kconfig
+--- a/Kconfig	2026-12-03 15:52:43.356458104 +0400
++++ b/Kconfig	2026-12-03 15:52:43.456221129 +0400
+@@ -1,5 +1,5 @@
+ menu "Mediatek Peripherals "
+-depends on ARM
++depends on ARM || ARM64
+ config MTK_PLATFORM
+         string "MTK platform name"
+ source "drivers/misc/mediatek/btif/Kconfig"
+diff -ruN a/Makefile b/Makefile
+--- a/Makefile	2026-12-03 15:52:43.350313256 +0400
++++ b/Makefile	2026-12-03 15:52:43.450086198 +0400
+@@ -14,13 +14,13 @@
+ #$(call all-subdir-src-or-makefile)
+ ifeq ($(subst ",,$(CONFIG_MTK_PLATFORM)),)
+     $(info CONFIG_MTK_PLATFORM empty...try to set it)
+-    CONFIG_MTK_PLATFORM = "mt7623"
++    CONFIG_MTK_PLATFORM = "mt6735"
+     $(info CONFIG_MTK_PLATFORM: $(CONFIG_MTK_PLATFORM))
+ endif
+ 
+ export MTK_PLATFORM = $(subst ",,$(CONFIG_MTK_PLATFORM))
+ 
+-#subdir-ccflags-y += -Werror
++#subdir-ccflags-y += 
+ subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat/
+ 
+ obj-$(CONFIG_MTK_COMBO) += connectivity/
+diff -ruN a/btif/common/btif_plat.c b/btif/common/btif_plat.c
+--- a/btif/common/btif_plat.c	2026-12-03 15:52:43.361933367 +0400
++++ b/btif/common/btif_plat.c	2026-12-03 15:52:43.458440551 +0400
+@@ -205,7 +205,7 @@
+ 	unsigned int irq_info[3] = {0, 0, 0};
+ 	unsigned int phy_base;
+ 
+-	node = of_find_compatible_node(NULL, NULL, "mediatek,mtk-btif");
++	node = of_find_compatible_node(NULL, NULL, "mediatek,btif");
+ 	if (node) {
+ 		mtk_btif.p_irq->irq_id = irq_of_parse_and_map(node, 0);
+ 		/*fixme, be compitable arch 64bits*/
+@@ -281,13 +281,13 @@
+ 			BTIF_ERR_FUNC("[CCF]cannot get clk_btif clock.\n");
+ 			return PTR_ERR(clk_btif);
+ 		}
+-		BTIF_ERR_FUNC("[CCF]clk_btif=%p\n", clk_btif);
++		BTIF_INFO_FUNC("[CCF]clk_btif=%p\n", clk_btif);
+ 		clk_btif_apdma = devm_clk_get(&pdev->dev, "apdmac");
+ 		if (IS_ERR(clk_btif_apdma)) {
+ 			BTIF_ERR_FUNC("[CCF]cannot get clk_btif_apdma clock.\n");
+ 			return PTR_ERR(clk_btif_apdma);
+ 		}
+-		BTIF_ERR_FUNC("[CCF]clk_btif_apdma=%p\n", clk_btif_apdma);
++		BTIF_INFO_FUNC("[CCF]clk_btif_apdma=%p\n", clk_btif_apdma);
+ 
+ 		i_ret = clk_prepare(clk_btif);
+ 		if (i_ret != 0) {
+diff -ruN a/btif/common/mtk_btif.c b/btif/common/mtk_btif.c
+--- a/btif/common/mtk_btif.c	2026-12-03 15:52:43.364539123 +0400
++++ b/btif/common/mtk_btif.c	2026-12-03 15:52:43.461826183 +0400
+@@ -41,7 +41,7 @@
+ 
+ /*-----------static function declearation----------------*/
+ static int mtk_btif_probe(struct platform_device *pdev);
+-static int mtk_btif_remove(struct platform_device *pdev);
++static void mtk_btif_remove(struct platform_device *pdev);
+ static int mtk_btif_suspend(struct platform_device *pdev, pm_message_t state);
+ static int mtk_btif_resume(struct platform_device *pdev);
+ static int mtk_btif_drv_resume(struct device *dev);
+@@ -200,7 +200,7 @@
+ 
+ #ifdef CONFIG_OF
+ const struct of_device_id apbtif_of_ids[] = {
+-	{ .compatible = "mediatek,mtk-btif", },
++	{ .compatible = "mediatek,btif", },
+ 	{}
+ };
+ #endif
+@@ -251,13 +251,12 @@
+ 	return 0;
+ }
+ 
+-static int mtk_btif_remove(struct platform_device *pdev)
++static void mtk_btif_remove(struct platform_device *pdev)
+ {
+ /*Chaozhong: ToDo: to be implement*/
+ 	BTIF_INFO_FUNC("DO BTIF REMOVE\n");
+ 	platform_set_drvdata(pdev, NULL);
+ 	g_btif[0].private_data = NULL;
+-	return 0;
+ }
+ 
+ int _btif_suspend(p_mtk_btif p_btif)
+@@ -495,7 +494,7 @@
+ 	}
+ 	BTIF_INFO_FUNC("add btif dev to kernel succeed\n");
+ 
+-	p_btif_class = class_create(THIS_MODULE, p_btif_dev_name);
++	p_btif_class = class_create(p_btif_dev_name);
+ 	if (IS_ERR(p_btif_class)) {
+ 		BTIF_ERR_FUNC("error happened when doing class_create\n");
+ 		unregister_chrdev_region(btif_dev, 1);
+@@ -3212,6 +3211,13 @@
+ 		goto err_exit1;
+ 	}
+ 
++	if (!g_btif[0].private_data) {
++		/* without its device the rest would run on an empty pointer */
++		BTIF_ERR_FUNC("no BTIF device was bound, giving up\n");
++		platform_driver_unregister(&mtk_btif_dev_drv);
++		return -ENODEV;
++	}
++
+ 	i_ret = driver_create_file(&mtk_btif_dev_drv.driver, &driver_attr_flag);
+ 	if (i_ret)
+ 		BTIF_ERR_FUNC("BTIF pdriver_create_file failed, ret(%d)\n", i_ret);
+diff -ruN a/connectivity/common/Makefile b/connectivity/common/Makefile
+--- a/connectivity/common/Makefile	2026-12-03 15:52:43.269093192 +0400
++++ b/connectivity/common/Makefile	2026-12-03 15:52:43.395403028 +0400
+@@ -1,4 +1,4 @@
+-subdir-ccflags-y += -Werror -I$(srctree)/drivers/misc/mediatek/include/mt-plat
++subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include/mt-plat
+ 
+ #ifneq ($(filter "MT6620E3",$(CONFIG_MTK_COMBO_CHIP)),)
+ #	obj-y   +=  combo/
+diff -ruN a/connectivity/common/common_detect/wmt_detect.c b/connectivity/common/common_detect/wmt_detect.c
+--- a/connectivity/common/common_detect/wmt_detect.c	2026-12-03 15:52:43.275963624 +0400
++++ b/connectivity/common/common_detect/wmt_detect.c	2026-12-03 15:52:43.402812379 +0400
+@@ -294,7 +294,7 @@
+ 		goto err1;
+ 	}
+ 
+-	pDetectClass = class_create(THIS_MODULE, WMT_DETECT_DEVICE_NAME);
++	pDetectClass = class_create(WMT_DETECT_DEVICE_NAME);
+ 	if (IS_ERR(pDetectClass)) {
+ 		WMT_DETECT_ERR_FUNC("class create fail, error code(%ld)\n", PTR_ERR(pDetectClass));
+ 		goto err1;
+diff -ruN a/connectivity/common/common_detect/wmt_detect.h b/connectivity/common/common_detect/wmt_detect.h
+--- a/connectivity/common/common_detect/wmt_detect.h	2026-12-04 17:52:06.050730608 +0400
++++ b/connectivity/common/common_detect/wmt_detect.h	2026-12-04 17:52:53.735943028 +0400
+@@ -65,7 +65,7 @@
+ #define WMT_DETECT_INFO_FUNC(fmt, arg...) \
+ do { \
+ 	if (gWmtDetectDbgLvl >= WMT_DETECT_LOG_INFO) \
+-		pr_err(DFT_TAG"[I]%s:"  fmt, __func__ , ##arg); \
++		pr_info(DFT_TAG"[I]%s:"  fmt, __func__ , ##arg); \
+ } while (0)
+ #define WMT_DETECT_WARN_FUNC(fmt, arg...) \
+ do { \
+diff -ruN a/connectivity/common/conn_soc/core/include/wmt_conf.h b/connectivity/common/conn_soc/core/include/wmt_conf.h
+--- a/connectivity/common/conn_soc/core/include/wmt_conf.h	2026-12-03 15:52:43.251876068 +0400
++++ b/connectivity/common/conn_soc/core/include/wmt_conf.h	2026-12-03 15:52:43.377783820 +0400
+@@ -31,7 +31,7 @@
+ ********************************************************************************
+ */
+ #define CUST_CFG_WMT "WMT_SOC.cfg"
+-#define CUST_CFG_WMT_PREFIX "/system/etc/firmware/"
++#define CUST_CFG_WMT_PREFIX "/vendor/firmware/"
+ 
+ /*******************************************************************************
+ *                    E X T E R N A L   R E F E R E N C E S
+diff -ruN a/connectivity/common/conn_soc/core/mtk_wcn_stub_alps.c b/connectivity/common/conn_soc/core/mtk_wcn_stub_alps.c
+--- a/connectivity/common/conn_soc/core/mtk_wcn_stub_alps.c	2026-12-04 17:52:06.027273856 +0400
++++ b/connectivity/common/conn_soc/core/mtk_wcn_stub_alps.c	2026-12-04 17:52:53.719105269 +0400
+@@ -36,7 +36,7 @@
+ #define CMB_STUB_LOG_INFO(fmt, arg...) \
+ do { \
+ 	if (gCmbStubLogLevel >= CMB_STUB_INFO_LOG) \
+-		pr_warn(fmt, ##arg); \
++		pr_info(fmt, ##arg); \
+ } while (0)
+ #define CMB_STUB_LOG_WARN(fmt, arg...) \
+ do { \
+diff -ruN a/connectivity/common/conn_soc/core/psm_core.c b/connectivity/common/conn_soc/core/psm_core.c
+--- a/connectivity/common/conn_soc/core/psm_core.c	2026-12-03 15:52:43.255301243 +0400
++++ b/connectivity/common/conn_soc/core/psm_core.c	2026-12-03 15:52:43.380450368 +0400
+@@ -1141,7 +1141,7 @@
+ static inline void _stp_psm_stp_is_idle(/*unsigned long data*/struct timer_list *t)
+ {
+ 	//MTKSTP_PSM_T *stp_psm = (MTKSTP_PSM_T *) data;
+-	MTKSTP_PSM_T *stp_psm = from_timer(stp_psm,t,psm_timer.timer);
++	MTKSTP_PSM_T *stp_psm = timer_container_of(stp_psm,t,psm_timer.timer);
+ 
+ 	osal_clear_bit(STP_PSM_WMT_EVENT_DISABLE_MONITOR_RX_HIGH_DENSITY, &stp_psm->flag);
+ 	_stp_psm_dbg_dmp_in(g_stp_psm_dbg, stp_psm->flag.data, __LINE__);
+diff -ruN a/connectivity/common/conn_soc/core/wmt_core.c b/connectivity/common/conn_soc/core/wmt_core.c
+--- a/connectivity/common/conn_soc/core/wmt_core.c	2026-12-04 17:52:06.026428767 +0400
++++ b/connectivity/common/conn_soc/core/wmt_core.c	2026-12-04 17:52:53.718900018 +0400
+@@ -871,7 +871,7 @@
+ 			     gMtkWmtCtx.wmtHifConf.hifType, pWmtOp->au4OpData[0]);
+ 	} else {
+ 		gMtkWmtCtx.wmtInfoBit |= WMT_OP_HIF_BIT;
+-		WMT_ERR_FUNC("WMT-CORE: WMT HIF info added\n");
++		WMT_INFO_FUNC("WMT-CORE: WMT HIF info added\n");
+ 	}
+ 
+ 	osal_memcpy(&gMtkWmtCtx.wmtHifConf, &pWmtOp->au4OpData[0], osal_sizeof(gMtkWmtCtx.wmtHifConf));
+diff -ruN a/connectivity/common/conn_soc/linux/pri/stp_dbg.c b/connectivity/common/conn_soc/linux/pri/stp_dbg.c
+--- a/connectivity/common/conn_soc/linux/pri/stp_dbg.c	2026-12-03 15:52:43.262545843 +0400
++++ b/connectivity/common/conn_soc/linux/pri/stp_dbg.c	2026-12-03 15:52:43.386938467 +0400
+@@ -107,14 +107,7 @@
+ 	[STP_DBG_ATTR_MSG] = {.type = NLA_NUL_STRING},
+ };
+ 
+-static struct genl_family stp_dbg_gnl_family = {
+-	.id = GENL_ID_GENERATE,
+-	.hdrsize = 0,
+-	.name = STP_DBG_FAMILY_NAME,
+-	.version = 1,
+-	.maxattr = STP_DBG_ATTR_MAX,
+-	.policy = stp_dbg_genl_policy,
+-};
++static struct genl_family stp_dbg_gnl_family;
+ 
+ static void stp_dbg_nl_init(void);
+ static void stp_dbg_nl_deinit(void);
+@@ -154,6 +147,16 @@
+ 	},
+ };
+ 
++static struct genl_family stp_dbg_gnl_family = {
++	.hdrsize = 0,
++	.name = STP_DBG_FAMILY_NAME,
++	.version = 1,
++	.maxattr = STP_DBG_ATTR_MAX,
++	.policy = stp_dbg_genl_policy,
++	.ops = stp_dbg_gnl_ops_array,
++	.n_ops = ARRAY_SIZE(stp_dbg_gnl_ops_array),
++};
++
+ #if 0
+ #define E2S(x) #x
+ static char *dmaRegsStr[] = {
+@@ -183,7 +186,7 @@
+ static void core_dump_timeout_handler(/*unsigned long data*/struct timer_list *t)
+ {
+ 	//P_WCN_CORE_DUMP_T dmp = (P_WCN_CORE_DUMP_T) data;
+-	P_WCN_CORE_DUMP_T dmp = from_timer(dmp,t,dmp_timer.timer);
++	P_WCN_CORE_DUMP_T dmp = timer_container_of(dmp,t,dmp_timer.timer);
+ 
+ 	STP_DBG_INFO_FUNC(" start\n");
+ 
+@@ -1239,7 +1242,7 @@
+ 
+ 	}
+ #endif
+-	if (genl_register_family_with_ops(&stp_dbg_gnl_family, stp_dbg_gnl_ops_array) != 0)
++	if (genl_register_family(&stp_dbg_gnl_family) != 0)
+ 		STP_DBG_ERR_FUNC("%s(): GE_NELINK family registration fail\n", __func__);
+ }
+ 
+diff -ruN a/connectivity/common/conn_soc/linux/pri/wmt_dev.c b/connectivity/common/conn_soc/linux/pri/wmt_dev.c
+--- a/connectivity/common/conn_soc/linux/pri/wmt_dev.c	2026-12-07 12:41:09.842550859 +0400
++++ b/connectivity/common/conn_soc/linux/pri/wmt_dev.c	2026-12-07 12:41:09.951975085 +0400
+@@ -256,7 +256,7 @@
+ 	WMT_DBG_FUNC("wmt_fb_notifier_callback\n");
+ 
+ 	/* If we aren't interested in this event, skip it immediately ... */
+-	if (event != FB_EVENT_BLANK)
++	if (1)	/* kernel 7.0 sends no screen blank events */
+ 		return 0;
+ 
+ 	blank = *(INT32 *)evdata->data;
+@@ -2129,6 +2129,11 @@
+ 	case WMT_IOCTL_SET_LAUNCHER_KILL:{
+ 			if (1 == arg) {
+ 				WMT_INFO_FUNC("launcher may be killed,block abnormal stp tx.\n");
++				/* stop the link's power saving first: it would send its sleep command 30 ms later */
++				if (0 == wmt_lib_psm_lock_aquire()) {
++					wmt_lib_ps_disable();
++					wmt_lib_psm_lock_release();
++				}
+ 				wmt_lib_set_stp_wmt_last_close(1);
+ 			} else {
+ 				wmt_lib_set_stp_wmt_last_close(0);
+@@ -2407,7 +2412,7 @@
+ 	}
+ 	WMT_INFO_FUNC("driver(major %d) installed\n", gWmtMajor);
+ #if WMT_CREATE_NODE_DYNAMIC
+-	wmt_class = class_create(THIS_MODULE, "stpwmt");
++	wmt_class = class_create("stpwmt");
+ 	if (IS_ERR(wmt_class))
+ 		goto error;
+ 	wmt_dev = device_create(wmt_class, NULL, devID, NULL, "stpwmt");
+diff -ruN a/connectivity/common/conn_soc/linux/pub/osal.c b/connectivity/common/conn_soc/linux/pub/osal.c
+--- a/connectivity/common/conn_soc/linux/pub/osal.c	2026-12-03 15:52:43.267012437 +0400
++++ b/connectivity/common/conn_soc/linux/pub/osal.c	2026-12-03 15:52:43.391118935 +0400
+@@ -606,7 +606,7 @@
+ {
+ 	struct timer_list *timer = &pTimer->timer;
+ 
+-	del_timer(timer);
++	timer_delete(timer);
+ 	return 0;
+ }
+ 
+@@ -614,7 +614,7 @@
+ {
+ 	struct timer_list *timer = &pTimer->timer;
+ 
+-	del_timer_sync(timer);
++	timer_delete_sync(timer);
+ 	return 0;
+ }
+ 
+@@ -987,8 +987,7 @@
+ 	if (!pLock)
+ 		return -1;
+ 
+-	if((pLock->wake_lock = wakeup_source_create(pLock->name)))
+-		wakeup_source_add(pLock->wake_lock);
++	pLock->wake_lock = wakeup_source_register(NULL, pLock->name);
+ 
+ 	return 0;
+ }
+@@ -998,8 +997,7 @@
+ 	if (!pLock)
+ 		return -1;
+ 
+-	wakeup_source_remove(pLock->wake_lock);
+-	wakeup_source_destroy(pLock->wake_lock);
++	wakeup_source_unregister(pLock->wake_lock);
+ 	return 0;
+ }
+ 
+diff -ruN a/connectivity/common/conn_soc/linux/pub/stp_chrdev_bt.c b/connectivity/common/conn_soc/linux/pub/stp_chrdev_bt.c
+--- a/connectivity/common/conn_soc/linux/pub/stp_chrdev_bt.c	2026-12-03 15:52:43.267300146 +0400
++++ b/connectivity/common/conn_soc/linux/pub/stp_chrdev_bt.c	2026-12-03 15:52:43.391490394 +0400
+@@ -821,7 +821,7 @@
+ 		goto error;
+ 
+ #if WMT_CREATE_NODE_DYNAMIC
+-	stpbt_class = class_create(THIS_MODULE, "stpbt");
++	stpbt_class = class_create("stpbt");
+ 	if (IS_ERR(stpbt_class))
+ 		goto error;
+ 	stpbt_dev = device_create(stpbt_class, NULL, dev, NULL, "stpbt");
+diff -ruN a/connectivity/common/conn_soc/linux/pub/wmt_chrdev_wifi.c b/connectivity/common/conn_soc/linux/pub/wmt_chrdev_wifi.c
+--- a/connectivity/common/conn_soc/linux/pub/wmt_chrdev_wifi.c	2026-12-07 12:18:27.293010456 +0400
++++ b/connectivity/common/conn_soc/linux/pub/wmt_chrdev_wifi.c	2026-12-07 12:18:27.411181900 +0400
+@@ -50,15 +50,15 @@
+ EXPORT_SYMBOL(g_IsNeedDoChipReset);
+ 
+ #define WIFI_DBG_FUNC(fmt, arg...)\
+-	do {if (gDbgLevel >= WIFI_LOG_DBG) printk(PFX "%s: " fmt, __func__ , ##arg); } while (0)
++	do {if (gDbgLevel >= WIFI_LOG_DBG) printk(KERN_DEBUG PFX "%s: " fmt, __func__ , ##arg); } while (0)
+ #define WIFI_INFO_FUNC(fmt, arg...)\
+-	do {if (gDbgLevel >= WIFI_LOG_INFO) printk(PFX "%s: " fmt, __func__ , ##arg); } while (0)
++	do {if (gDbgLevel >= WIFI_LOG_INFO) printk(KERN_INFO PFX "%s: " fmt, __func__ , ##arg); } while (0)
+ #define WIFI_WARN_FUNC(fmt, arg...)\
+-	do {if (gDbgLevel >= WIFI_LOG_WARN) printk(PFX "%s: " fmt, __func__ , ##arg); } while (0)
++	do {if (gDbgLevel >= WIFI_LOG_WARN) printk(KERN_WARNING PFX "%s: " fmt, __func__ , ##arg); } while (0)
+ #define WIFI_ERR_FUNC(fmt, arg...)\
+-	do {if (gDbgLevel >= WIFI_LOG_ERR) printk(PFX "%s: " fmt, __func__ , ##arg); } while (0)
++	do {if (gDbgLevel >= WIFI_LOG_ERR) printk(KERN_ERR PFX "%s: " fmt, __func__ , ##arg); } while (0)
+ #define WIFI_TRC_FUNC(f)\
+-	do {if (gDbgLevel >= WIFI_LOG_DBG) printk(PFX "<%s> <%d>\n", __func__, __LINE__); } while (0)
++	do {if (gDbgLevel >= WIFI_LOG_DBG) printk(KERN_DEBUG PFX "<%s> <%d>\n", __func__, __LINE__); } while (0)
+ 
+ #define VERSION "1.0"
+ 
+@@ -180,18 +180,8 @@
+ 
+ static struct net_device * get_netdev(void)
+ {
+-	struct net_device *netdev;
+-	char tmpifname[9]="";
+-	int i;
+-
+-	for (i = 9; i>=0; i--) {
+-		snprintf(tmpifname,sizeof(tmpifname),"mt6625_%d",i);
+-		netdev = dev_get_by_name(&init_net, tmpifname); //crash if wlan1
+-		if (netdev) break;
+-	}
+-	//if (netdev) strcpy(ifname,tmpifname); //causes page fault, maybe type mismatch
+-
+-	return netdev;
++	/* the interface is called wlan0 here, not mt6625_N as on the Banana Pi */
++	return dev_get_by_name(&init_net, ifname);
+ }
+ 
+ /*******************************************************************
+@@ -608,7 +598,7 @@
+ 		goto error;
+ 
+ #if WMT_CREATE_NODE_DYNAMIC	/* mknod replace */
+-	wmtwifi_class = class_create(THIS_MODULE, "wmtWifi");
++	wmtwifi_class = class_create("wmtWifi");
+ 	if (IS_ERR(wmtwifi_class))
+ 		goto error;
+ 	wmtwifi_dev = device_create(wmtwifi_class, NULL, dev, NULL, "wmtWifi");
+diff -ruN a/connectivity/common/conn_soc/mt6735/include/mtk_wcn_consys_hw.h b/connectivity/common/conn_soc/mt6735/include/mtk_wcn_consys_hw.h
+--- a/connectivity/common/conn_soc/mt6735/include/mtk_wcn_consys_hw.h	2026-12-03 15:52:43.367591005 +0400
++++ b/connectivity/common/conn_soc/mt6735/include/mtk_wcn_consys_hw.h	2026-12-03 15:52:43.392680605 +0400
+@@ -42,7 +42,7 @@
+ */
+ 
+ /*tag start:new platform need to make sure these define */
+-#define PLATFORM_SOC_CHIP 0x7623
++#define PLATFORM_SOC_CHIP 0x0321
+ /*tag end*/
+ 
+ #ifdef CONFIG_OF
+@@ -58,8 +58,8 @@
+ #define CONSYS_TOP_CLKCG_CLR_OFFSET	0x00000084
+ #define CONSYS_TOP_CLKCG_SET_OFFSET	0x00000054
+ #define CONSYS_WD_SYS_RST_OFFSET		0x00000018
+-#define CONSYS_AP2CONN_OSC_EN_OFFSET	0x00000800
+-#define CONSYS_EMI_MAPPING_OFFSET		0x00000310
++#define CONSYS_AP2CONN_OSC_EN_OFFSET	0x00000700
++#define CONSYS_EMI_MAPPING_OFFSET		0x00000320
+ /*AP_RGU_BASE*/
+ #define CONSYS_CPU_SW_RST_OFFSET		0x00000018
+ /*SPM_BASE*/
+@@ -74,7 +74,7 @@
+ #define CONSYS_CPUPCR_OFFSET			0x00000160
+ /*AXI bus*/
+ 
+-#define CONSYS_TOPAXI_PROT_EN_OFFSET    0x1220
++#define CONSYS_TOPAXI_PROT_EN_OFFSET    0x0220
+ #define CONSYS_TOPAXI_PROT_STA1_OFFSET  0x0228
+ #endif
+ 
+@@ -99,7 +99,7 @@
+ #define SPM_BASE				0xF0006000
+ #define CONN_MCU_CONFIG_BASE	0xF8070000
+ /*GIC Interrupt ID*/
+-#define MT_CONN2AP_BTIF_WAKEUP_IRQ_ID 237
++#define MT_CONN2AP_BTIF_WAKEUP_IRQ_ID 259
+ /*tag end*/
+ 
+ /*connsys register offset define(hard code mode)*/
+@@ -134,7 +134,7 @@
+ 
+ #define CONSYS_TOPAXI_PROT_EN				(TOPCKGEN_BASE + 0x0220)
+ #define CONSYS_TOPAXI_PROT_STA1				(TOPCKGEN_BASE + 0x0228)
+-#define CONSYS_PROT_MASK				((0x1<<13) | (0x1<<14) | (0x1<<15))	/* bit 13, 14, 15 */
++#define CONSYS_PROT_MASK				((0x1<<2) | (0x1<<8))	/* bit 2, 8 */
+ /*CONSYS_CPU_SW_RST_REG*/
+ #define CONSYS_CPU_SW_RST_BIT				(0x1 << 12)
+ #define CONSYS_CPU_SW_RST_CTRL_KEY			(0x88 << 24)
+@@ -173,12 +173,12 @@
+ /*cpupcr*/
+ #define CONSYS_CPUPCR_REG					(CONN_MCU_CONFIG_BASE + 0x00000160)
+ /*emi mapping*/
+-#define CONSYS_EMI_MAPPING					(TOPCKGEN_BASE + 0x1310)
++#define CONSYS_EMI_MAPPING					(TOPCKGEN_BASE + CONSYS_EMI_MAPPING_OFFSET)
+ 
+ /*control app2cnn_osc_en*/
+ #define CONSYS_AP2CONN_OSC_EN_REG			(TOPCKGEN_BASE + 0x00001800)
+-#define CONSYS_AP2CONN_OSC_EN_BIT			(0x1 << 16)
+-#define CONSYS_AP2CONN_WAKEUP_BIT			(0x1 << 17)
++#define CONSYS_AP2CONN_OSC_EN_BIT			(0x1 << 10)
++#define CONSYS_AP2CONN_WAKEUP_BIT			(0x1 << 9)
+ 
+ /*paged dump address start*/
+ #define CONSYS_PAGED_DUMP_START_ADDR		(0xf0088400)
+diff -ruN a/connectivity/common/conn_soc/mt6735/mtk_wcn_consys_hw.c b/connectivity/common/conn_soc/mt6735/mtk_wcn_consys_hw.c
+--- a/connectivity/common/conn_soc/mt6735/mtk_wcn_consys_hw.c	2026-12-03 15:52:43.368107839 +0400
++++ b/connectivity/common/conn_soc/mt6735/mtk_wcn_consys_hw.c	2026-12-03 15:52:43.392891272 +0400
+@@ -28,8 +28,9 @@
+ #include <linux/memblock.h>
+ #include "osal_typedef.h"
+ #include "mtk_wcn_consys_hw.h"
+-#include <linux/mfd/mt6323/registers.h>
+-#include <soc/mediatek/pmic_wrap.h>
++#include <linux/mfd/mt6328/registers.h>
++#include <linux/of_address.h>
++#include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ #if CONSYS_EMI_MPU_SETTING
+ #include <emi_mpu.h>
+@@ -47,7 +48,6 @@
+ #include <mt_clkbuf_ctl.h>
+ #endif
+ 
+-#include <linux/pm_runtime.h>
+ #include <linux/reset.h>
+ 
+ /*******************************************************************************
+@@ -65,7 +65,7 @@
+ ********************************************************************************
+ */
+ static INT32 mtk_wmt_probe(struct platform_device *pdev);
+-static INT32 mtk_wmt_remove(struct platform_device *pdev);
++static void mtk_wmt_remove(struct platform_device *pdev);
+ 
+ 
+ /*******************************************************************************
+@@ -78,19 +78,16 @@
+ static UINT8 __iomem *pEmibaseaddr;
+ static struct clk *clk_infra_conn_main;	/*ctrl infra_connmcu_bus clk */
+ static struct platform_device *my_pdev;
+-static struct reset_control *rstc;
+ static struct regulator *reg_VCN18;
+ static struct regulator *reg_VCN28;
+ static struct regulator *reg_VCN33_BT;
+ static struct regulator *reg_VCN33_WIFI;
+ static struct pinctrl *consys_pinctrl;
+-static struct pinctrl *mt6625_spi_pinctrl;
+-static struct pinctrl_state *mt6625_spi_default;
+ static struct regmap *pmic_regmap;
+ #define DYNAMIC_DUMP_GROUP_NUM 5
+ 
+ static const struct of_device_id apwmt_of_ids[] = {
+-	{.compatible = "mediatek,mt7623-consys"},
++	{.compatible = "mediatek,mt6735-consys"},
+ 	{}
+ };
+ MODULE_DEVICE_TABLE(of, apwmt_of_ids);
+@@ -99,7 +96,7 @@
+ 	.probe = mtk_wmt_probe,
+ 	.remove = mtk_wmt_remove,
+ 	.driver = {
+-		   .name = "mt7623consys",
++		   .name = "mt6735consys",
+ 		   .of_match_table = of_match_ptr(apwmt_of_ids),
+ 		   },
+ };
+@@ -107,39 +104,11 @@
+ static INT32 mtk_wmt_probe(struct platform_device *pdev)
+ {
+ 	int ret = 0;
+-	struct device_node *node = NULL;
+ 
+-	pm_runtime_enable(&pdev->dev);
+ 	my_pdev = pdev;
+-	mt6625_spi_pinctrl  = devm_pinctrl_get(&pdev->dev);
+-	if (IS_ERR(mt6625_spi_pinctrl)) {
+-		ret = PTR_ERR(mt6625_spi_pinctrl);
+-		WMT_PLAT_ERR_FUNC("Wmt cannot find pinctrl!\n");
+-		goto set_pin_exit;
+-	}
+-	mt6625_spi_default = pinctrl_lookup_state(mt6625_spi_pinctrl, "default");
+-	if (IS_ERR(mt6625_spi_default)) {
+-		ret = PTR_ERR(mt6625_spi_default);
+-		WMT_PLAT_ERR_FUNC("Wmt Cannot find pinctrl default!\n");
+-		goto set_pin_exit;
+-	}
+-	pinctrl_select_state(mt6625_spi_pinctrl, mt6625_spi_default);
+-set_pin_exit:
+-
+-	node = of_parse_phandle(pdev->dev.of_node, "mediatek,pwrap-regmap", 0);
+-	if (node) {
+-		pmic_regmap = pwrap_node_to_regmap(node);
+-		if (IS_ERR(pmic_regmap))
+-			goto set_pmic_wrap_exit;
+-	} else {
+-		WMT_PLAT_ERR_FUNC("Pwrap node has not register regmap.\n");
+-		goto set_pmic_wrap_exit;
+-	}
+-set_pmic_wrap_exit:
+-
+-	clk_infra_conn_main = devm_clk_get(&pdev->dev, "consysbus");
++	clk_infra_conn_main = devm_clk_get(&pdev->dev, "bus");
+ 	if (IS_ERR(clk_infra_conn_main)) {
+-		WMT_PLAT_ERR_FUNC("sean debug [CCF]cannot get clk_infra_conn_main clock.\n");
++		WMT_PLAT_ERR_FUNC("[CCF]cannot get clk_infra_conn_main clock.\n");
+ 		return PTR_ERR(clk_infra_conn_main);
+ 	}
+ 	WMT_PLAT_DBG_FUNC("[CCF]clk_infra_conn_main=%p\n", clk_infra_conn_main);
+@@ -148,6 +117,7 @@
+ 	if (IS_ERR(reg_VCN18)) {
+ 		ret = PTR_ERR(reg_VCN18);
+ 		WMT_PLAT_ERR_FUNC("Regulator_get VCN_1V8 fail, ret=%d\n", ret);
++		return ret;	/* tried again once the power chip is there */
+ 	}
+ 	reg_VCN28 = devm_regulator_get(&pdev->dev, "vcn28");
+ 	if (IS_ERR(reg_VCN28)) {
+@@ -165,74 +135,100 @@
+ 		WMT_PLAT_ERR_FUNC("Regulator_get VCN33_WIFI fail, ret=%d\n", ret);
+ 	}
+ 
+-	rstc = devm_reset_control_get(&pdev->dev, "connsys");
+-	if (IS_ERR(rstc)) {
+-		ret = PTR_ERR(rstc);
+-		WMT_PLAT_ERR_FUNC("CanNot get consys reset. ret=%d\n", ret);
+-		return PTR_ERR(rstc);
++	/* the power chip's registers, for the supplies' hardware-control bits */
++	pmic_regmap = regulator_get_regmap(reg_VCN18);
++	if (IS_ERR_OR_NULL(pmic_regmap)) {
++		WMT_PLAT_ERR_FUNC("no register map of the power chip\n");
++		pmic_regmap = NULL;
++		return -ENODEV;
+ 	}
+-
+ 	consys_pinctrl = devm_pinctrl_get(&pdev->dev);
+-	if (IS_ERR(consys_pinctrl)) {
+-		ret = PTR_ERR(consys_pinctrl);
+-		WMT_PLAT_ERR_FUNC("CanNot find consys pinctrl. ret=%d\n", ret);
+-		return PTR_ERR(consys_pinctrl);
+-	}
++	if (IS_ERR(consys_pinctrl))
++		consys_pinctrl = NULL;	/* no pins to switch on this chip */
+ 	return 0;
+ }
+ 
+-static INT32 mtk_wmt_remove(struct platform_device *pdev)
++static void mtk_wmt_remove(struct platform_device *pdev)
+ {
+-	pm_runtime_disable(&pdev->dev);
++}
+ 
+-	return 0;
++/*
++ * The radio block's power switch, worked directly as the vendor kernel does. The kernel's own
++ * power-domain code is not used: it powers every block on at start and then keeps it on for
++ * good, so the radio would never get the cold start its boot code needs.
++ */
++static VOID consys_wait(SIZE_T reg, UINT32 mask, UINT32 want, const char *what)
++{
++	INT32 n = 2000;
++
++	while ((CONSYS_REG_READ(reg) & mask) != want && n-- > 0)
++		udelay(10);
++	if (n <= 0)
++		WMT_PLAT_ERR_FUNC("%s: no answer from the power controller\n", what);
+ }
+ 
+-VOID mtk_wcn_consys_power_on(VOID)
++static VOID consys_pwr_bits(UINT32 set, UINT32 clear)
+ {
+-	INT32 iRet = -1;
+-	iRet = pm_runtime_get_sync(&my_pdev->dev);
+-	if (iRet)
+-		WMT_PLAT_ERR_FUNC("pm_runtime_get_sync() fail(%d)\n", iRet);
+-	else
+-		WMT_PLAT_INFO_FUNC("pm_runtime_get_sync() CONSYS ok\n");
++	SIZE_T reg = conn_reg.spm_base + CONSYS_TOP1_PWR_CTRL_OFFSET;
+ 
+-	iRet = device_init_wakeup(&my_pdev->dev, true);
+-	if (iRet)
+-		WMT_PLAT_ERR_FUNC("device_init_wakeup(true) fail.\n");
+-	else
+-		WMT_PLAT_INFO_FUNC("device_init_wakeup(true) CONSYS ok\n");
++	CONSYS_REG_WRITE(reg, (CONSYS_REG_READ(reg) | set) & ~clear);
+ }
+ 
+ VOID mtk_wcn_consys_power_off(VOID)
+ {
+-	INT32 iRet = -1;
++	SIZE_T prot = conn_reg.topckgen_base + CONSYS_TOPAXI_PROT_EN_OFFSET;
+ 
+-	iRet = pm_runtime_put_sync(&my_pdev->dev);
+-	if (iRet)
+-		WMT_PLAT_ERR_FUNC("pm_runtime_put_sync() fail.\n");
+-	else
+-		WMT_PLAT_INFO_FUNC("pm_runtime_put_sync() CONSYS ok\n");
++	CONSYS_REG_WRITE(prot, CONSYS_REG_READ(prot) | CONSYS_PROT_MASK);
++	consys_wait(conn_reg.topckgen_base + CONSYS_TOPAXI_PROT_STA1_OFFSET, CONSYS_PROT_MASK,
++		    CONSYS_PROT_MASK, "bus protection on");
++	consys_pwr_bits(CONSYS_SPM_PWR_ISO_S_BIT, 0);
++	consys_pwr_bits(0, CONSYS_SPM_PWR_RST_BIT);
++	consys_pwr_bits(CONSYS_CLK_CTRL_BIT, 0);
++	udelay(1);
++	consys_pwr_bits(0, CONSYS_SPM_PWR_ON_BIT | CONSYS_SPM_PWR_ON_S_BIT);
++}
+ 
+-	iRet = device_init_wakeup(&my_pdev->dev, false);
+-	if (iRet)
+-		WMT_PLAT_ERR_FUNC("device_init_wakeup(false) fail.\n");
+-	else
+-		WMT_PLAT_INFO_FUNC("device_init_wakeup(false) CONSYS ok\n");
++VOID mtk_wcn_consys_power_on(VOID)
++{
++	SIZE_T prot = conn_reg.topckgen_base + CONSYS_TOPAXI_PROT_EN_OFFSET;
++
++	CONSYS_REG_WRITE(conn_reg.spm_base + CONSYS_PWRON_CONFG_EN_OFFSET, CONSYS_PWRON_CONFG_EN_VALUE);
++	consys_pwr_bits(CONSYS_SPM_PWR_ON_BIT, 0);
++	consys_wait(conn_reg.spm_base + CONSYS_PWR_CONN_ACK_OFFSET, CONSYS_PWR_ON_ACK_BIT,
++		    CONSYS_PWR_ON_ACK_BIT, "power on");
++	consys_pwr_bits(CONSYS_SPM_PWR_ON_S_BIT, 0);
++	consys_pwr_bits(0, CONSYS_CLK_CTRL_BIT);
++	udelay(1);
++	consys_wait(conn_reg.spm_base + CONSYS_PWR_CONN_ACK_S_OFFSET, CONSYS_PWR_CONN_ACK_S_BIT,
++		    CONSYS_PWR_CONN_ACK_S_BIT, "second power on");
++	consys_pwr_bits(0, CONSYS_SPM_PWR_ISO_S_BIT);
++	consys_pwr_bits(CONSYS_SPM_PWR_RST_BIT, 0);
++	CONSYS_REG_WRITE(prot, CONSYS_REG_READ(prot) & ~CONSYS_PROT_MASK);
++	consys_wait(conn_reg.topckgen_base + CONSYS_TOPAXI_PROT_STA1_OFFSET, CONSYS_PROT_MASK, 0,
++		    "bus protection off");
+ }
+ 
+ INT32 mtk_wcn_consys_hw_reg_ctrl(UINT32 on, UINT32 co_clock_type)
+ {
++	static UINT32 co_clock_on;	/* power-off is called without the clock type */
+ 	UINT32 retry = 10;
+ 	UINT32 consysHwChipId = 0;
+ 
++	if (on)
++		co_clock_on = co_clock_type;
++	else
++		co_clock_type = co_clock_on;
++
+ 	WMT_PLAT_DBG_FUNC("CONSYS-HW-REG-CTRL(0x%08x),start\n", on);
++	if (!my_pdev || !pmic_regmap) {
++		WMT_PLAT_ERR_FUNC("the radio's platform device was not set up\n");
++		return -1;
++	}
+ 	if (on) {
+ 		WMT_PLAT_DBG_FUNC("++\n");
+ 		/*need PMIC driver provide new API protocol */
+ 		/*1.AP power on VCN_1V8 LDO (with PMIC_WRAP API) VCN_1V8  */
+-		regulator_set_mode(reg_VCN18, REGULATOR_MODE_STANDBY);
+-		/* VOL_DEFAULT, VOL_1200, VOL_1300, VOL_1500, VOL_1800... */
++		regmap_update_bits(pmic_regmap, MT6328_VCN18_CON0, BIT(3), 0);
+ 		if (reg_VCN18) {
+ 			regulator_set_voltage(reg_VCN18, 1800000, 1800000);
+ 			if (regulator_enable(reg_VCN18))
+@@ -250,11 +246,11 @@
+ 			/*if co-clock mode: */
+ 			/*2.set VCN28 to SW control mode (with PMIC_WRAP API) */
+ 			/*turn on VCN28 LDO only when FMSYS is activated"  */
+-			regmap_update_bits(pmic_regmap, 0x41C, 0x1 << 14, 0x0 << 14);/*V28*/
++			regmap_update_bits(pmic_regmap, MT6328_VCN28_CON0, BIT(3), 0);
+ 		} else {
+ 			/*if NOT co-clock: */
+ 			/*2.1.switch VCN28 to HW control mode (with PMIC_WRAP API) */
+-			regmap_update_bits(pmic_regmap, 0x41C, 0x1 << 14, 0x1 << 14);/*V28*/
++			regmap_update_bits(pmic_regmap, MT6328_VCN28_CON0, BIT(3), BIT(3));
+ 			/*2.2.turn on VCN28 LDO (with PMIC_WRAP API)" */
+ 			/*fix vcn28 not balance warning */
+ 			if (reg_VCN28) {
+@@ -267,7 +263,12 @@
+ 		}
+ 
+ 		/*3.assert CONNSYS CPU SW reset  0x10007018 "[12]=1'b1  [31:24]=8'h88 (key)" */
+-		reset_control_reset(rstc);
++		CONSYS_REG_WRITE(conn_reg.ap_rgu_base + CONSYS_CPU_SW_RST_OFFSET,
++				 CONSYS_REG_READ(conn_reg.ap_rgu_base + CONSYS_CPU_SW_RST_OFFSET) |
++				 CONSYS_CPU_SW_RST_BIT | CONSYS_CPU_SW_RST_CTRL_KEY);
++		/* a cold start: this kernel leaves the block powered from its own start */
++		mtk_wcn_consys_power_off();
++		udelay(100);
+ 		mtk_wcn_consys_power_on();
+ 		/*11.26M is ready now, delay 10us for mem_pd de-assert */
+ 		udelay(10);
+@@ -276,7 +277,7 @@
+ 		WMT_PLAT_DBG_FUNC("[CCF]enable clk_infra_conn_main\n");
+ 		/*12.poll CONNSYS CHIP ID until chipid is returned  0x18070008 */
+ 		while (retry-- > 0) {
+-			consysHwChipId = CONSYS_REG_READ(conn_reg.mcu_base + CONSYS_CHIP_ID_OFFSET) - 0xf6d;
++			consysHwChipId = CONSYS_REG_READ(conn_reg.mcu_base + CONSYS_CHIP_ID_OFFSET);
+ 
+ 			if ((consysHwChipId == 0x0321) || (consysHwChipId == 0x0335) || (consysHwChipId == 0x0337)) {
+ 				WMT_PLAT_INFO_FUNC("retry(%d)consys chipId(0x%08x)\n", retry, consysHwChipId);
+@@ -287,14 +288,22 @@
+ 				break;
+ 			}
+ 
+-			WMT_PLAT_ERR_FUNC("Read CONSYS chipId(0x%08x)", consysHwChipId);
++			WMT_PLAT_INFO_FUNC("Read CONSYS chipId(0x%08x)", consysHwChipId);
+ 			msleep(20);
+ 		}
+ 
+ 		if ((0 == retry) || (0 == consysHwChipId))
+ 			WMT_PLAT_ERR_FUNC("Maybe has a consys power on issue,(0x%08x)\n", consysHwChipId);
+ 
+-		msleep(40);
++		/*14.memory self-test at full speed  ACR 0x18070110[18] 1'b1 */
++		CONSYS_REG_WRITE(conn_reg.mcu_base + CONSYS_MCU_CFG_ACR_OFFSET,
++				 CONSYS_REG_READ(conn_reg.mcu_base + CONSYS_MCU_CFG_ACR_OFFSET) |
++				 CONSYS_MCU_CFG_ACR_MBIST_BIT);
++		/*16.deassert CONNSYS CPU SW reset 0x10212018 "[12]=1'b0 [31:24] =8'h88 (key)" */
++		CONSYS_REG_WRITE(conn_reg.ap_rgu_base + CONSYS_CPU_SW_RST_OFFSET,
++				 (CONSYS_REG_READ(conn_reg.ap_rgu_base + CONSYS_CPU_SW_RST_OFFSET) &
++				 ~CONSYS_CPU_SW_RST_BIT) | CONSYS_CPU_SW_RST_CTRL_KEY);
++		msleep(20);
+ 
+ 	} else {
+ 
+@@ -308,7 +317,7 @@
+ 			clk_buf_ctrl(CLK_BUF_CONN, 0);
+ #endif
+ 		} else {
+-			regmap_update_bits(pmic_regmap, 0x41C, 0x1 << 14, 0x0 << 14);/*V28*/
++			regmap_update_bits(pmic_regmap, MT6328_VCN28_CON0, BIT(3), 0);
+ 			/*turn off VCN28 LDO (with PMIC_WRAP API)" */
+ 			if (reg_VCN28) {
+ 				if (regulator_disable(reg_VCN28))
+@@ -319,7 +328,7 @@
+ 		}
+ 
+ 		/*AP power off MT6625L VCN_1V8 LDO */
+-		regulator_set_mode(reg_VCN18, REGULATOR_MODE_STANDBY);
++		regmap_update_bits(pmic_regmap, MT6328_VCN18_CON0, BIT(3), 0);
+ 		if (reg_VCN18) {
+ 			if (regulator_disable(reg_VCN18))
+ 				WMT_PLAT_ERR_FUNC("disable VCN_1V8 fail!\n");
+@@ -463,12 +472,12 @@
+ 			if (regulator_enable(reg_VCN33_BT))
+ 				WMT_PLAT_ERR_FUNC("WMT do BT PMIC on fail!\n");
+ 		}
+-		regmap_update_bits(pmic_regmap, 0x416, 0x1 << 5, 0x1 << 5);/*BT*/
++		regmap_update_bits(pmic_regmap, MT6328_VCN33_CON2, BIT(3), BIT(3));
+ 		WMT_PLAT_INFO_FUNC("WMT do BT PMIC on\n");
+ 	} else {
+ 		/*do BT PMIC off */
+ 		/*switch BT PALDO control from HW mode to SW mode:0x416[5]-->0x0 */
+-		regmap_update_bits(pmic_regmap, 0x416, 0x1 << 5, 0x0 << 5);/*BT*/
++		regmap_update_bits(pmic_regmap, MT6328_VCN33_CON2, BIT(3), 0);
+ 		if (reg_VCN33_BT)
+ 			if (regulator_disable(reg_VCN33_BT))
+ 				WMT_PLAT_ERR_FUNC("WMT do BT PMIC off fail!\n");
+@@ -492,12 +501,12 @@
+ 			else
+ 				WMT_PLAT_INFO_FUNC("WMT do WIFI PMIC on !\n");
+ 		}
+-		regmap_update_bits(pmic_regmap, 0x418, 0x1 << 14, 0x1 << 14);/*WIFI*/
++		regmap_update_bits(pmic_regmap, MT6328_VCN33_CON1, BIT(3), BIT(3));
+ 		WMT_PLAT_INFO_FUNC("WMT do WIFI PMIC on\n");
+ 	} else {
+ 		/*do WIFI PMIC off */
+ 		/*switch WIFI PALDO control from HW mode to SW mode:0x418[14]-->0x0 */
+-		regmap_update_bits(pmic_regmap, 0x418, 0x1 << 14, 0x0 << 14);/*WIFI*/
++		regmap_update_bits(pmic_regmap, MT6328_VCN33_CON1, BIT(3), 0);
+ 		if (reg_VCN33_WIFI)
+ 			if (regulator_disable(reg_VCN33_WIFI))
+ 				WMT_PLAT_ERR_FUNC("WMT do WIFI PMIC off fail!\n");
+@@ -591,7 +600,7 @@
+ /*Reserved memory by device tree!*/
+ int reserve_memory_consys_fn(struct reserved_mem *rmem)
+ {
+-	WMT_PLAT_WARN_FUNC(" name: %s, base: 0x%llx, size: 0x%llx\n", rmem->name,
++	WMT_PLAT_INFO_FUNC(" name: %s, base: 0x%llx, size: 0x%llx\n", rmem->name,
+ 			   (unsigned long long)rmem->base, (unsigned long long)rmem->size);
+ 	gConEmiPhyBase = rmem->base;
+ 	return 0;
+@@ -608,16 +617,24 @@
+ 	INT32 i = 0;
+ 	struct device_node *node = NULL;
+ 
+-	node = of_find_compatible_node(NULL, NULL, "mediatek,mt7623-consys");
++	node = of_find_compatible_node(NULL, NULL, "mediatek,mt6735-consys");
+ 	if (node) {
+ 		/* registers base address */
+ 		conn_reg.mcu_base = (SIZE_T) of_iomap(node, i);
+ 		WMT_PLAT_DBG_FUNC("Get mcu register base(0x%zx)\n", conn_reg.mcu_base);
+ 		i++;
+ 
++		conn_reg.ap_rgu_base = (SIZE_T) of_iomap(node, i);
++		WMT_PLAT_DBG_FUNC("Get ap_rgu register base(0x%zx)\n", conn_reg.ap_rgu_base);
++		i++;
++
+ 		conn_reg.topckgen_base = (SIZE_T) of_iomap(node, i);
+ 		WMT_PLAT_DBG_FUNC("Get topckgen register base(0x%zx)\n", conn_reg.topckgen_base);
+ 		i++;
++
++		conn_reg.spm_base = (SIZE_T) of_iomap(node, i);
++		WMT_PLAT_DBG_FUNC("Get spm register base(0x%zx)\n", conn_reg.spm_base);
++		i++;
+ 	} else {
+ 		WMT_PLAT_ERR_FUNC("[%s] can't find CONSYS compatible node\n", __func__);
+ 		return iRet;
+@@ -710,7 +727,7 @@
+ 	return PLATFORM_SOC_CHIP;
+ }
+ 
+-struct pinctrl *mtk_wcn_consys_get_pinctrl()
++struct pinctrl *mtk_wcn_consys_get_pinctrl(void)
+ {
+ 	return consys_pinctrl;
+ }
+diff -ruN a/connectivity/common/conn_soc/mt6735/wmt_plat_alps.c b/connectivity/common/conn_soc/mt6735/wmt_plat_alps.c
+--- a/connectivity/common/conn_soc/mt6735/wmt_plat_alps.c	2026-12-03 15:52:43.368646549 +0400
++++ b/connectivity/common/conn_soc/mt6735/wmt_plat_alps.c	2026-12-03 15:52:43.393350857 +0400
+@@ -321,8 +321,7 @@
+ 	/* register to cmb_stub */
+ 	iret = mtk_wcn_cmb_stub_reg(&stub_cb);
+ #ifdef CFG_WMT_WAKELOCK_SUPPORT
+-	if((wmtWakeLock = wakeup_source_create("wmtFuncCtrl")))
+-		wakeup_source_add(wmtWakeLock);
++	wmtWakeLock = wakeup_source_register(NULL, "wmtFuncCtrl");
+ 	mutex_init(&gOsSLock);
+ #endif
+ 
+@@ -349,8 +348,7 @@
+ 	/*3. wmt wakelock deinit */
+ #ifdef CFG_WMT_WAKELOCK_SUPPORT
+ printk(KERN_ALERT "DEBUG: Passed %s %d now calling wakeup_source_trash\n",__FUNCTION__,__LINE__);
+-	wakeup_source_remove(wmtWakeLock);
+-	wakeup_source_destroy(wmtWakeLock);
++	wakeup_source_unregister(wmtWakeLock);
+ printk(KERN_ALERT "DEBUG: Passed %s %d now calling mutex_destroy\n",__FUNCTION__,__LINE__);
+ 	mutex_destroy(&gOsSLock);
+ 	WMT_PLAT_DBG_FUNC("destroy wmtWakeLock\n");
+@@ -478,7 +476,7 @@
+ 
+ 		if (PIN_STA_INIT == state) {
+ #ifdef CONFIG_OF
+-			node = of_find_compatible_node(NULL, NULL, "mediatek,mt7623-consys");
++			node = of_find_compatible_node(NULL, NULL, "mediatek,mt6735-consys");
+ 			if (node) {
+ 				bgf_irq_num = irq_of_parse_and_map(node, 0);
+ 				/* get the interrupt line behaviour */
+diff -ruN a/connectivity/common/conn_soc/mt7623/wmt_plat_alps.c b/connectivity/common/conn_soc/mt7623/wmt_plat_alps.c
+--- a/connectivity/common/conn_soc/mt7623/wmt_plat_alps.c	2026-12-03 15:52:43.268819274 +0400
++++ b/connectivity/common/conn_soc/mt7623/wmt_plat_alps.c	2026-12-03 15:52:43.394959861 +0400
+@@ -321,8 +321,7 @@
+ 	/* register to cmb_stub */
+ 	iret = mtk_wcn_cmb_stub_reg(&stub_cb);
+ #ifdef CFG_WMT_WAKELOCK_SUPPORT
+-	if((wmtWakeLock = wakeup_source_create("wmtFuncCtrl")))
+-		wakeup_source_add(wmtWakeLock);
++	wmtWakeLock = wakeup_source_register(NULL, "wmtFuncCtrl");
+ 	mutex_init(&gOsSLock);
+ #endif
+ 
+@@ -349,8 +348,7 @@
+ 	/*3. wmt wakelock deinit */
+ #ifdef CFG_WMT_WAKELOCK_SUPPORT
+ printk(KERN_ALERT "DEBUG: Passed %s %d now calling wakeup_source_trash\n",__FUNCTION__,__LINE__);
+-	wakeup_source_remove(wmtWakeLock);
+-	wakeup_source_destroy(wmtWakeLock);
++	wakeup_source_unregister(wmtWakeLock);
+ printk(KERN_ALERT "DEBUG: Passed %s %d now calling mutex_destroy\n",__FUNCTION__,__LINE__);
+ 	mutex_destroy(&gOsSLock);
+ 	WMT_PLAT_DBG_FUNC("destroy wmtWakeLock\n");
+diff -ruN a/connectivity/wlan/gen2/Makefile b/connectivity/wlan/gen2/Makefile
+--- a/connectivity/wlan/gen2/Makefile	2026-12-03 15:52:43.301697518 +0400
++++ b/connectivity/wlan/gen2/Makefile	2026-12-03 15:52:43.417132079 +0400
+@@ -84,6 +84,9 @@
+ ifeq ($(CONFIG_ARCH_MT8163), y)
+     MTK_SRAM_SIZE_OPTION=1
+ endif
++ifeq ($(CONFIG_MTK_COMBO_CHIP_CONSYS_6735), y)
++    MTK_SRAM_SIZE_OPTION=1
++endif
+ ccflags-y += -DCFG_SRAM_SIZE_OPTION=$(MTK_SRAM_SIZE_OPTION)
+ 
+ ifeq ($(strip $(TRUSTONIC_TEE_SUPPORT)),yes)
+@@ -228,6 +231,10 @@
+ ifeq ($(MTK_PLATFORM), mt7623)
+ HIF_AHB_PDMA = $(HIF_DIR)mt8127/
+ endif
++# same data-path block on MT6735, at the address of the device-tree era
++ifeq ($(MTK_PLATFORM), mt6735)
++HIF_AHB_PDMA = $(HIF_DIR)mt8127/
++endif
+ HIF_OBJS :=  $(HIF_DIR)arm.o \
+              $(HIF_DIR)ahb.o \
+              $(HIF_AHB_PDMA)ahb_pdma.o
+diff -ruN a/connectivity/wlan/gen2/include/tdls_extr.h b/connectivity/wlan/gen2/include/tdls_extr.h
+--- a/connectivity/wlan/gen2/include/tdls_extr.h	2026-12-03 15:52:43.328266872 +0400
++++ b/connectivity/wlan/gen2/include/tdls_extr.h	2026-12-03 15:52:43.435141121 +0400
+@@ -376,7 +376,7 @@
+ 
+ int
+ TdlsexCfg80211TdlsMgmt(struct wiphy *wiphy, struct net_device *dev,
+-		       const u8 *peer, u8 action_code, u8 dialog_token,
++		       const u8 *peer, int link_id, u8 action_code, u8 dialog_token,
+ 		       u16 status_code, u32 peer_capability,
+ 		       bool initiator, const u8 *buf, size_t len);
+ 
+diff -ruN a/connectivity/wlan/gen2/mgmt/tdls.c b/connectivity/wlan/gen2/mgmt/tdls.c
+--- a/connectivity/wlan/gen2/mgmt/tdls.c	2026-12-03 15:52:43.284054560 +0400
++++ b/connectivity/wlan/gen2/mgmt/tdls.c	2026-12-03 15:52:43.408630059 +0400
+@@ -2413,7 +2413,7 @@
+ 	prWdev = (struct wireless_dev *)prGlueInfo->prDevHandler->ieee80211_ptr;
+ 
+ 	TdlsexCfg80211TdlsMgmt(prWdev->wiphy, NULL,
+-			prCmd->arRspAddr, prCmd->ucFmeType, 1,
++			prCmd->arRspAddr, -1, prCmd->ucFmeType, 1,
+ 			0, 0, /* open/none */
+ 			FALSE, NULL, 0);
+ 
+@@ -3699,7 +3699,7 @@
+ /*----------------------------------------------------------------------------*/
+ int
+ TdlsexCfg80211TdlsMgmt(struct wiphy *wiphy, struct net_device *dev,
+-		       const u8 *peer, u8 action_code, u8 dialog_token,
++		       const u8 *peer, int link_id, u8 action_code, u8 dialog_token,
+ 		       u16 status_code, u32 peer_capability,
+ 		       bool initiator, const u8 *buf, size_t len)
+ {
+diff -ruN a/connectivity/wlan/gen2/os/linux/gl_bow.c b/connectivity/wlan/gen2/os/linux/gl_bow.c
+--- a/connectivity/wlan/gen2/os/linux/gl_bow.c	2026-12-03 15:52:43.349218046 +0400
++++ b/connectivity/wlan/gen2/os/linux/gl_bow.c	2026-12-03 15:52:43.449188071 +0400
+@@ -1124,8 +1124,7 @@
+ 		COPY_MAC_ADDR(rMacAddr, prAdapter->rMyMacAddr);
+ 		rMacAddr[0] |= 0x2;
+ 		/* change to local administrated address */
+-		dstaddr=(char *)prGlueInfo->rBowInfo.prDevHandler->dev_addr;
+-		ether_addr_copy(dstaddr, rMacAddr);
++		eth_hw_addr_set(prGlueInfo->rBowInfo.prDevHandler, rMacAddr);
+ 		ether_addr_copy(prGlueInfo->rBowInfo.prDevHandler->perm_addr,
+ 			prGlueInfo->rBowInfo.prDevHandler->dev_addr);
+ 		/* 1.3 register callback functions */
+@@ -1133,7 +1132,6 @@
+ #if (MTK_WCN_HIF_SDIO == 0)
+ 		SET_NETDEV_DEV(prGlueInfo->rBowInfo.prDevHandler, prHif->Dev);
+ #endif
+-printk(KERN_ALERT "DEBUG: Passed %s %d devname:%s\n",__FUNCTION__,__LINE__,prDevName);
+ 		register_netdev(prGlueInfo->rBowInfo.prDevHandler);
+ 		/* 2. net device initialize */
+ 		netif_carrier_off(prGlueInfo->rBowInfo.prDevHandler);
+diff -ruN a/connectivity/wlan/gen2/os/linux/gl_cfg80211.c b/connectivity/wlan/gen2/os/linux/gl_cfg80211.c
+--- a/connectivity/wlan/gen2/os/linux/gl_cfg80211.c	2026-12-03 15:52:43.345694621 +0400
++++ b/connectivity/wlan/gen2/os/linux/gl_cfg80211.c	2026-12-03 15:52:43.447092566 +0400
+@@ -169,7 +169,7 @@
+ int
+ mtk_cfg80211_add_key(struct wiphy *wiphy,
+ 		     struct net_device *ndev,
+-		     u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params)
++		     int link_id, u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params)
+ {
+ 	PARAM_KEY_T rKey;
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+@@ -248,7 +248,7 @@
+ int
+ mtk_cfg80211_get_key(struct wiphy *wiphy,
+ 		     struct net_device *ndev,
+-		     u8 key_index,
++		     int link_id, u8 key_index,
+ 		     bool pairwise,
+ 		     const u8 *mac_addr, void *cookie, void (*callback) (void *cookie, struct key_params *))
+ {
+@@ -274,7 +274,7 @@
+  *         others:  failure
+  */
+ /*----------------------------------------------------------------------------*/
+-int mtk_cfg80211_del_key(struct wiphy *wiphy, struct net_device *ndev, u8 key_index, bool pairwise, const u8 *mac_addr)
++int mtk_cfg80211_del_key(struct wiphy *wiphy, struct net_device *ndev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr)
+ {
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+ 	WLAN_STATUS rStatus = WLAN_STATUS_SUCCESS;
+@@ -325,7 +325,7 @@
+  */
+ /*----------------------------------------------------------------------------*/
+ int
+-mtk_cfg80211_set_default_key(struct wiphy *wiphy, struct net_device *ndev, u8 key_index, bool unicast, bool multicast)
++mtk_cfg80211_set_default_key(struct wiphy *wiphy, struct net_device *ndev, int link_id, u8 key_index, bool unicast, bool multicast)
+ {
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+ 
+@@ -349,7 +349,7 @@
+  *         others:  failure
+  */
+ /*----------------------------------------------------------------------------*/
+-int mtk_cfg80211_set_default_mgmt_key(struct wiphy *wiphy, struct net_device *netdev, u8 key_index)
++int mtk_cfg80211_set_default_mgmt_key(struct wiphy *wiphy, struct net_device *netdev, int link_id, u8 key_index)
+ {
+ 	return 0;
+ }
+@@ -1420,7 +1420,6 @@
+ 		}
+ */
+ 
+-		printk(KERN_ALERT "DEBUG: Passed %s %d frame-filter:0x%x \n",__FUNCTION__,__LINE__,prGlueInfo->u4OsMgmtFrameFilter);
+ 
+ 		if (prGlueInfo->prAdapter != NULL) {
+ 			/* prGlueInfo->ulFlag |= GLUE_FLAG_FRAME_FILTER_AIS; */
+diff -ruN a/connectivity/wlan/gen2/os/linux/gl_init.c b/connectivity/wlan/gen2/os/linux/gl_init.c
+--- a/connectivity/wlan/gen2/os/linux/gl_init.c	2026-12-07 12:18:27.373100825 +0400
++++ b/connectivity/wlan/gen2/os/linux/gl_init.c	2026-12-07 12:18:27.465971802 +0400
+@@ -854,7 +854,7 @@
+ 
+ /*********************************************************/
+ 
+-#define NIC_INF_NAME    "mt6625_%d"	/* interface name */
++#define NIC_INF_NAME    "wlan%d"	/* interface name */
+ #if CFG_TC1_FEATURE
+ #define NIC_INF_NAME_IN_AP_MODE  "legacy%d"
+ #endif
+@@ -2261,7 +2261,6 @@
+ //struct net_device *alloc_netdev_mqs( /net/core/dev.c )
+ //netdev name is done register_netdevice with dev_get_valid_name => __dev_alloc_name (return int) and written to dev->name
+ //https://elixir.bootlin.com/linux/latest/source/net/core/dev.c#L1197
+-printk(KERN_ALERT "DEBUG: Passed %s %d devname:%s\n",__FUNCTION__,__LINE__,prWdev->netdev->name);//wlan%s
+ 		if (register_netdev(prWdev->netdev) < 0) {
+ 			DBGLOG(INIT, ERROR, "wlanNetRegister: net_device context is not registered.\n");
+ 
+@@ -2269,8 +2268,7 @@
+ 			wlanClearDevIdx(prWdev->netdev);
+ 			i4DevIdx = -1;
+ 			break;
+-		} else
+-			printk(KERN_ALERT "DEBUG: Passed %s %d devname:%s (need to be used everywhere \"wlan0\" is used)\n",__FUNCTION__,__LINE__,prWdev->netdev->name); //wlan0, driver->name causes null pointer dereference
++		}
+ #endif
+ 		if (i4DevIdx != -1)
+ 			prGlueInfo->fgIsRegistered = TRUE;
+@@ -3077,8 +3075,7 @@
+ 				DBGLOG(INIT, WARN, "set MAC addr fail 0x%x\n", rStatus);
+ 				prGlueInfo->u4ReadyFlag = 0;
+ 			} else {
+-				dstaddr=(char *)prGlueInfo->prDevHandler->dev_addr;
+-				ether_addr_copy(dstaddr, (const u8 *)&(MacAddr.sa_data));
++				eth_hw_addr_set(prGlueInfo->prDevHandler, (const u8 *)&(MacAddr.sa_data));
+ 				ether_addr_copy(prGlueInfo->prDevHandler->perm_addr,
+ 					prGlueInfo->prDevHandler->dev_addr);
+ 
+@@ -3408,6 +3405,9 @@
+ 	kalHaltUnlock();
+ 	wlanDebugUninit();
+ 	/* 4 <6> Unregister the card */
++	/* the kernel warns when an interface goes while it still counts as connected */
++	if (prDev->ieee80211_ptr->connected)
++		cfg80211_disconnected(prDev, 0, NULL, 0, true, GFP_KERNEL);
+ 	wlanNetUnregister(prDev->ieee80211_ptr);
+ 
+ 	/* 4 <7> Destroy the device */
+diff -ruN a/connectivity/wlan/gen2/os/linux/gl_kal.c b/connectivity/wlan/gen2/os/linux/gl_kal.c
+--- a/connectivity/wlan/gen2/os/linux/gl_kal.c	2026-12-03 15:52:43.345258161 +0400
++++ b/connectivity/wlan/gen2/os/linux/gl_kal.c	2026-12-03 15:52:43.446888399 +0400
+@@ -829,12 +829,12 @@
+ 	case WMTHWVER_MT6620_E3:
+ 	case WMTHWVER_MT6620_E4:
+ 	case WMTHWVER_MT6620_E5:
+-		filp = filp_open("/etc/firmware/" CFG_FW_FILENAME, O_RDONLY, 0);
++		filp = filp_open("/vendor/firmware/" CFG_FW_FILENAME, O_RDONLY, 0);
+ 		break;
+ 
+ 	case WMTHWVER_MT6620_E6:
+ 	default:
+-		filp = filp_open("/etc/firmware/" CFG_FW_FILENAME "_E6", O_RDONLY, 0);
++		filp = filp_open("/vendor/firmware/" CFG_FW_FILENAME "_E6", O_RDONLY, 0);
+ 		break;
+ 	}
+ #elif defined(MT6628)
+@@ -842,20 +842,20 @@
+ /* filp = filp_open("/etc/firmware/"CFG_FW_FILENAME"_MT6582", O_RDONLY, 0); */
+ #if 0				/* new wifi ram code mechanism, waiting firmware ready, then we can enable these code */
+ 	kalMemZero(aucFilePath, sizeof(aucFilePath));
+-	kalMemCopy(aucFilePath, "/etc/firmware/" CFG_FW_FILENAME "_AD", sizeof("/etc/firmware/" CFG_FW_FILENAME "_AD"));
++	kalMemCopy(aucFilePath, "/vendor/firmware/" CFG_FW_FILENAME "_AD", sizeof("/vendor/firmware/" CFG_FW_FILENAME "_AD"));
+ 	filp = filp_open(aucFilePath, O_RDONLY, 0);
+ 	if (!IS_ERR(filp))
+ 		goto open_success;
+ #endif
+ 	kalMemZero(aucFilePath, sizeof(aucFilePath));
+-	kalMemCopy(aucFilePath, "/etc/firmware/" CFG_FW_FILENAME "_", strlen("/etc/firmware/" CFG_FW_FILENAME "_"));
+-	glGetChipInfo(prGlueInfo, &aucFilePath[strlen("/etc/firmware/" CFG_FW_FILENAME "_")]);
++	kalMemCopy(aucFilePath, "/vendor/firmware/" CFG_FW_FILENAME "_", strlen("/vendor/firmware/" CFG_FW_FILENAME "_"));
++	glGetChipInfo(prGlueInfo, &aucFilePath[strlen("/vendor/firmware/" CFG_FW_FILENAME "_")]);
+ 
+ 	DBGLOG(INIT, INFO, "open file: %s\n", aucFilePath);
+ 
+ 	filp = filp_open(aucFilePath, O_RDONLY, 0);
+ #else
+-	filp = filp_open("/etc/firmware/" CFG_FW_FILENAME, O_RDONLY, 0);
++	filp = filp_open("/vendor/firmware/" CFG_FW_FILENAME, O_RDONLY, 0);
+ #endif
+ 	if (IS_ERR(filp)) {
+ 		DBGLOG(INIT, ERROR, "Open FW image: %s failed\n", CFG_FW_FILENAME);
+@@ -1010,7 +1010,7 @@
+ 
+ 		/* <2> Query firmare size */
+ 		kalFirmwareSize(prGlueInfo, &u4FwSize);
+-		printk(KERN_ERR "%s firmware size %d\n", __FUNCTION__, u4FwSize);
++		printk(KERN_INFO "%s firmware size %d\n", __FUNCTION__, u4FwSize);
+ 		/* <3> Use vmalloc for allocating large memory trunk */
+ 		prFwBuffer = vmalloc(ALIGN_4(u4FwSize));
+ 		/* <4> Load image binary into buffer */
+@@ -1208,8 +1208,7 @@
+ 
+ 	if (UNEQUAL_MAC_ADDR(prGlueInfo->prDevHandler->dev_addr, pucMacAddr))
+ 	{
+-		dst=(void *)prGlueInfo->prDevHandler->dev_addr;
+-		memcpy(dst, pucMacAddr, PARAM_MAC_ADDR_LEN);
++		eth_hw_addr_set(prGlueInfo->prDevHandler, pucMacAddr);
+ 	}
+ 
+ }
+@@ -3348,7 +3347,7 @@
+ BOOLEAN kalSetTimer(IN P_GLUE_INFO_T prGlueInfo, IN UINT_32 u4Interval)
+ {
+ 	ASSERT(prGlueInfo);
+-	del_timer_sync(&(prGlueInfo->tickfn));
++	timer_delete_sync(&(prGlueInfo->tickfn));
+ 
+ 	prGlueInfo->tickfn.expires = jiffies + u4Interval * HZ / MSEC_PER_SEC;
+ 	add_timer(&(prGlueInfo->tickfn));
+@@ -3372,7 +3371,7 @@
+ 
+ 	clear_bit(GLUE_FLAG_TIMEOUT_BIT, &prGlueInfo->ulFlag);
+ 
+-	if (del_timer_sync(&(prGlueInfo->tickfn)) >= 0)
++	if (timer_delete_sync(&(prGlueInfo->tickfn)) >= 0)
+ 		return TRUE;
+ 	else
+ 		return FALSE;
+@@ -3435,7 +3434,7 @@
+ VOID kalTimeoutHandler(struct timer_list *t)
+ {
+ 
+-	P_GLUE_INFO_T prGlueInfo = from_timer(prGlueInfo, t, tickfn);
++	P_GLUE_INFO_T prGlueInfo = timer_container_of(prGlueInfo, t, tickfn);
+ 
+ 	ASSERT(prGlueInfo);
+ 
+diff -ruN a/connectivity/wlan/gen2/os/linux/gl_p2p.c b/connectivity/wlan/gen2/os/linux/gl_p2p.c
+--- a/connectivity/wlan/gen2/os/linux/gl_p2p.c	2026-12-03 15:52:43.347496166 +0400
++++ b/connectivity/wlan/gen2/os/linux/gl_p2p.c	2026-12-03 15:52:43.448372277 +0400
+@@ -1108,7 +1108,6 @@
+ 	/* net device initialize */
+ 	netif_carrier_off(prGlueInfo->prP2PInfo->prDevHandler);
+ 	netif_tx_stop_all_queues(prGlueInfo->prP2PInfo->prDevHandler);
+-printk(KERN_ALERT "DEBUG: Passed %s %d,devname: %s\n",__FUNCTION__,__LINE__,prGlueInfo->prP2PInfo->prDevHandler->name);//is called (with name ap%s)!!
+ 	/* register for net device */
+ 	if (register_netdev(prGlueInfo->prP2PInfo->prDevHandler) < 0) {
+ 		DBGLOG(P2P, WARN, "unable to register netdevice for p2p\n");
+@@ -1377,8 +1376,7 @@
+ 	/* 4.2 fill hardware address */
+ 	COPY_MAC_ADDR(rMacAddr, prAdapter->rMyMacAddr);
+ 	rMacAddr[0] ^= 0x2;	/* change to local administrated address */
+-	dstaddr=(char *)prDevHandler->dev_addr;
+-	ether_addr_copy(dstaddr, rMacAddr);
++	eth_hw_addr_set(prDevHandler, rMacAddr);
+ 	ether_addr_copy(prDevHandler->perm_addr, prDevHandler->dev_addr);
+ 
+ 	/* 4.3 register callback functions */
+diff -ruN a/connectivity/wlan/gen2/os/linux/gl_p2p_cfg80211.c b/connectivity/wlan/gen2/os/linux/gl_p2p_cfg80211.c
+--- a/connectivity/wlan/gen2/os/linux/gl_p2p_cfg80211.c	2026-12-03 15:52:43.348324960 +0400
++++ b/connectivity/wlan/gen2/os/linux/gl_p2p_cfg80211.c	2026-12-03 15:52:43.448783736 +0400
+@@ -156,7 +156,7 @@
+ 
+ int mtk_p2p_cfg80211_add_key(struct wiphy *wiphy,
+ 			     struct net_device *ndev,
+-			     u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params)
++			     int link_id, u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params)
+ {
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+ 	INT_32 i4Rslt = -EINVAL;
+@@ -215,7 +215,7 @@
+ 
+ int mtk_p2p_cfg80211_get_key(struct wiphy *wiphy,
+ 			     struct net_device *ndev,
+-			     u8 key_index,
++			     int link_id, u8 key_index,
+ 			     bool pairwise,
+ 			     const u8 *mac_addr, void *cookie, void (*callback) (void *cookie, struct key_params *)
+ )
+@@ -232,7 +232,7 @@
+ }
+ 
+ int mtk_p2p_cfg80211_del_key(struct wiphy *wiphy,
+-			     struct net_device *ndev, u8 key_index, bool pairwise, const u8 *mac_addr)
++			     struct net_device *ndev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr)
+ {
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+ 	PARAM_REMOVE_KEY_T prRemoveKey;
+@@ -267,7 +267,7 @@
+ 
+ int
+ mtk_p2p_cfg80211_set_default_key(struct wiphy *wiphy,
+-				 struct net_device *netdev, u8 key_index, bool unicast, bool multicast)
++				 struct net_device *netdev, int link_id, u8 key_index, bool unicast, bool multicast)
+ {
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+ 
+@@ -449,7 +449,7 @@
+ 	return i4RetRslt;
+ }				/* mtk_p2p_cfg80211_scan */
+ 
+-int mtk_p2p_cfg80211_set_wiphy_params(struct wiphy *wiphy, u32 changed)
++int mtk_p2p_cfg80211_set_wiphy_params(struct wiphy *wiphy, int radio_idx, u32 changed)
+ {
+ 	INT_32 i4Rslt = -EINVAL;
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+@@ -519,7 +519,7 @@
+ }
+ 
+ int mtk_p2p_cfg80211_set_txpower(struct wiphy *wiphy,
+-				 struct wireless_dev *wdev,
++				 struct wireless_dev *wdev, int radio_idx,
+ 				 enum nl80211_tx_power_setting type, int mbm)
+ {
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+@@ -534,7 +534,7 @@
+ }
+ 
+ int mtk_p2p_cfg80211_get_txpower(struct wiphy *wiphy,
+-				 struct wireless_dev *wdev,
++				 struct wireless_dev *wdev, int radio_idx, unsigned int link_id,
+ 				 int *dbm)
+ {
+ 	P_GLUE_INFO_T prGlueInfo = NULL;
+@@ -722,8 +722,9 @@
+ 	return i4Rslt;
+ }				/* mtk_p2p_cfg80211_start_ap */
+ 
+-int mtk_p2p_cfg80211_change_beacon(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_beacon_data *info)
++int mtk_p2p_cfg80211_change_beacon(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_ap_update *params)
+ {
++	struct cfg80211_beacon_data *info = &params->beacon;
+ 	P_GLUE_INFO_T prGlueInfo = (P_GLUE_INFO_T) NULL;
+ 	INT_32 i4Rslt = -EINVAL;
+ 	P_MSG_P2P_BEACON_UPDATE_T prP2pBcnUpdateMsg = (P_MSG_P2P_BEACON_UPDATE_T) NULL;
+@@ -1318,7 +1319,7 @@
+ 
+ }				/* mtk_p2p_cfg80211_change_iface */
+ 
+-int mtk_p2p_cfg80211_set_channel(IN struct wiphy *wiphy,
++int mtk_p2p_cfg80211_set_channel(IN struct wiphy *wiphy, struct net_device *dev,
+ 				 struct cfg80211_chan_def *chandef)
+ {
+ 	INT_32 i4Rslt = -EINVAL;
+diff -ruN a/connectivity/wlan/gen2/os/linux/hif/ahb/ahb.c b/connectivity/wlan/gen2/os/linux/hif/ahb/ahb.c
+--- a/connectivity/wlan/gen2/os/linux/hif/ahb/ahb.c	2026-12-03 15:52:43.339991024 +0400
++++ b/connectivity/wlan/gen2/os/linux/hif/ahb/ahb.c	2026-12-03 15:52:43.443352932 +0400
+@@ -900,6 +900,7 @@
+ #endif /* MTK_DMA_BUF_MEMCPY_SUP */
+ 		GL_HIF_DMA_OPS_T *prDmaOps = HifInfo->DmaOps;
+ 		MTK_WCN_HIF_DMA_CONF DmaConf;
++		PUINT_8 Bounce = NULL;	/* stands in for a buffer that cannot be mapped */
+ 		UINT_32 LoopCnt;
+ 		unsigned long PollTimeout;
+ #if (CONF_HIF_DMA_INT == 1)
+@@ -937,7 +938,13 @@
+ 		 */
+ 		/* DMA_FROM_DEVICE invalidated (without writeback) the cache */
+ 		/* TODO: if dst_off was not cacheline aligned */
+-		DmaConf.Dst = dma_map_single(HifInfo->Dev, Buf, Size, DMA_FROM_DEVICE);
++		/* kernel stacks and the firmware image live in vmalloc space now: no DMA there */
++		if (!virt_addr_valid(Buf)) {
++			Bounce = kmalloc(Size, GFP_ATOMIC);
++			if (!Bounce)
++				return FALSE;
++		}
++		DmaConf.Dst = dma_map_single(HifInfo->Dev, Bounce ? Bounce : Buf, Size, DMA_FROM_DEVICE);
+ #endif /* MTK_DMA_BUF_MEMCPY_SUP */
+ 
+ 		/* start to read data */
+@@ -991,6 +998,10 @@
+ 			kalMemCopy(Buf, DmaVBuf, Size);
+ #else
+ 		dma_unmap_single(HifInfo->Dev, DmaConf.Dst, Size, DMA_FROM_DEVICE);
++		if (Bounce) {
++			kalMemCopy(Buf, Bounce, Size);
++			kfree(Bounce);
++		}
+ #endif /* MTK_DMA_BUF_MEMCPY_SUP */
+ 
+ 		if ((RegWHLPCR & WHLPCR_INT_EN_SET) == 1)
+@@ -1086,6 +1097,7 @@
+ #endif /* MTK_DMA_BUF_MEMCPY_SUP */
+ 		GL_HIF_DMA_OPS_T *prDmaOps = HifInfo->DmaOps;
+ 		MTK_WCN_HIF_DMA_CONF DmaConf;
++		PUINT_8 Bounce = NULL;	/* stands in for a buffer that cannot be mapped */
+ 		UINT_32 LoopCnt;
+ 		unsigned long PollTimeout;
+ #if (CONF_HIF_DMA_INT == 1)
+@@ -1114,7 +1126,12 @@
+ #else
+ 
+ 		/* DMA_TO_DEVICE writeback the cache */
+-		DmaConf.Src = dma_map_single(HifInfo->Dev, Buf, Size, DMA_TO_DEVICE);
++		if (!virt_addr_valid(Buf)) {
++			Bounce = kmemdup(Buf, Size, GFP_ATOMIC);
++			if (!Bounce)
++				return FALSE;
++		}
++		DmaConf.Src = dma_map_single(HifInfo->Dev, Bounce ? Bounce : Buf, Size, DMA_TO_DEVICE);
+ #endif /* MTK_DMA_BUF_MEMCPY_SUP */
+ 
+ 		/* start to write */
+@@ -1164,6 +1181,7 @@
+ 
+ #ifndef MTK_DMA_BUF_MEMCPY_SUP
+ 		dma_unmap_single(HifInfo->Dev, DmaConf.Src, Size, DMA_TO_DEVICE);
++		kfree(Bounce);
+ #endif /* MTK_DMA_BUF_MEMCPY_SUP */
+ 
+ 		if ((RegWHLPCR & WHLPCR_INT_EN_SET) == 1)
+diff -ruN a/connectivity/wlan/gen2/os/linux/hif/ahb/mt8127/ahb_pdma.c b/connectivity/wlan/gen2/os/linux/hif/ahb/mt8127/ahb_pdma.c
+--- a/connectivity/wlan/gen2/os/linux/hif/ahb/mt8127/ahb_pdma.c	2026-12-03 15:52:43.339724982 +0400
++++ b/connectivity/wlan/gen2/os/linux/hif/ahb/mt8127/ahb_pdma.c	2026-12-03 15:52:43.443141515 +0400
+@@ -178,7 +178,7 @@
+ VOID HifPdmaInit(GL_HIF_INFO_T *HifInfo)
+ {
+ 	/* IO remap PDMA register memory */
+-#ifdef AP_DMA_HIF_BASE
++#if defined(AP_DMA_HIF_BASE) && !defined(CONFIG_MTK_COMBO_CHIP_CONSYS_6735)
+ #undef AP_DMA_HIF_BASE
+ #define AP_DMA_HIF_BASE		0x11000180
+ #endif
+diff -ruN a/connectivity/wlan/gen2/os/linux/include/gl_cfg80211.h b/connectivity/wlan/gen2/os/linux/include/gl_cfg80211.h
+--- a/connectivity/wlan/gen2/os/linux/include/gl_cfg80211.h	2026-12-03 15:52:43.343331990 +0400
++++ b/connectivity/wlan/gen2/os/linux/include/gl_cfg80211.h	2026-12-03 15:52:43.445849813 +0400
+@@ -224,23 +224,23 @@
+ int
+ mtk_cfg80211_add_key(struct wiphy *wiphy,
+ 		     struct net_device *ndev,
+-		     u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params);
++		     int link_id, u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params);
+ 
+ int
+ mtk_cfg80211_get_key(struct wiphy *wiphy,
+ 		     struct net_device *ndev,
+-		     u8 key_index,
++		     int link_id, u8 key_index,
+ 		     bool pairwise,
+ 		     const u8 *mac_addr, void *cookie, void (*callback) (void *cookie, struct key_params *)
+ );
+ 
+ int
+-mtk_cfg80211_del_key(struct wiphy *wiphy, struct net_device *ndev, u8 key_index, bool pairwise, const u8 *mac_addr);
++mtk_cfg80211_del_key(struct wiphy *wiphy, struct net_device *ndev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr);
+ 
+ int
+-mtk_cfg80211_set_default_key(struct wiphy *wiphy, struct net_device *ndev, u8 key_index, bool unicast, bool multicast);
++mtk_cfg80211_set_default_key(struct wiphy *wiphy, struct net_device *ndev, int link_id, u8 key_index, bool unicast, bool multicast);
+ 
+-int mtk_cfg80211_set_default_mgmt_key(struct wiphy *wiphy, struct net_device *netdev, u8 key_index);
++int mtk_cfg80211_set_default_mgmt_key(struct wiphy *wiphy, struct net_device *netdev, int link_id, u8 key_index);
+ 
+ int mtk_cfg80211_get_station(struct wiphy *wiphy, struct net_device *ndev, const u8 *mac, struct station_info *sinfo);
+ 
+diff -ruN a/connectivity/wlan/gen2/os/linux/include/gl_kal.h b/connectivity/wlan/gen2/os/linux/include/gl_kal.h
+--- a/connectivity/wlan/gen2/os/linux/include/gl_kal.h	2026-12-03 15:52:43.343593907 +0400
++++ b/connectivity/wlan/gen2/os/linux/include/gl_kal.h	2026-12-03 15:52:43.446049730 +0400
+@@ -721,14 +721,12 @@
+ /*----------------------------------------------------------------------------*/
+ #define KAL_WAKE_LOCK_INIT(_prAdapter, _prWakeLock, _pcName) \
+ 	do { \
+-		if( (*(_prWakeLock) = wakeup_source_create(_pcName)) ) \
+-			wakeup_source_add(*(_prWakeLock)); \
++		*(_prWakeLock) = wakeup_source_register(NULL, _pcName); \
+ 	} while (0)
+ 
+ #define KAL_WAKE_LOCK_DESTROY(_prAdapter, _prWakeLock) \
+ 	do { \
+-		wakeup_source_remove(*(_prWakeLock)); \
+-		wakeup_source_destroy(*(_prWakeLock)); \
++		wakeup_source_unregister(*(_prWakeLock)); \
+ 	} while (0)
+ 
+ #define KAL_WAKE_LOCK(_prAdapter, _prWakeLock) \
+diff -ruN a/connectivity/wlan/gen2/os/linux/include/gl_os.h b/connectivity/wlan/gen2/os/linux/include/gl_os.h
+--- a/connectivity/wlan/gen2/os/linux/include/gl_os.h	2026-12-03 15:52:43.341010235 +0400
++++ b/connectivity/wlan/gen2/os/linux/include/gl_os.h	2026-12-03 15:52:43.444316726 +0400
+@@ -529,6 +529,7 @@
+ #include <linux/kernel.h>	/* bitops.h */
+ 
+ #include <linux/timer.h>	/* struct timer_list */
++#include <linux/sched/clock.h>	/* sched_clock */
+ #include <linux/jiffies.h>	/* jiffies */
+ #include <linux/delay.h>	/* udelay and mdelay macro */
+ 
+diff -ruN a/connectivity/wlan/gen2/os/linux/include/gl_p2p_ioctl.h b/connectivity/wlan/gen2/os/linux/include/gl_p2p_ioctl.h
+--- a/connectivity/wlan/gen2/os/linux/include/gl_p2p_ioctl.h	2026-12-03 15:52:43.341578319 +0400
++++ b/connectivity/wlan/gen2/os/linux/include/gl_p2p_ioctl.h	2026-12-03 15:52:43.444717435 +0400
+@@ -483,26 +483,26 @@
+ 
+ int mtk_p2p_cfg80211_add_key(struct wiphy *wiphy,
+ 			     struct net_device *ndev,
+-			     u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params);
++			     int link_id, u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params);
+ 
+ int mtk_p2p_cfg80211_get_key(struct wiphy *wiphy,
+ 			     struct net_device *ndev,
+-			     u8 key_index,
++			     int link_id, u8 key_index,
+ 			     bool pairwise,
+ 			     const u8 *mac_addr, void *cookie, void (*callback) (void *cookie, struct key_params *)
+ );
+ 
+ int mtk_p2p_cfg80211_del_key(struct wiphy *wiphy,
+-			     struct net_device *ndev, u8 key_index, bool pairwise, const u8 *mac_addr);
++			     struct net_device *ndev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr);
+ 
+ int
+ mtk_p2p_cfg80211_set_default_key(struct wiphy *wiphy,
+-				 struct net_device *netdev, u8 key_index, bool unicast, bool multicast);
++				 struct net_device *netdev, int link_id, u8 key_index, bool unicast, bool multicast);
+ 
+ int mtk_p2p_cfg80211_get_station(struct wiphy *wiphy, struct net_device *ndev,
+ 					const u8 *mac, struct station_info *sinfo);
+ 
+-int mtk_p2p_cfg80211_set_wiphy_params(struct wiphy *wiphy, u32 changed);
++int mtk_p2p_cfg80211_set_wiphy_params(struct wiphy *wiphy, int radio_idx, u32 changed);
+ 
+ int mtk_p2p_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_connect_params *sme);
+ 
+@@ -525,9 +525,9 @@
+ int mtk_p2p_cfg80211_cancel_remain_on_channel(struct wiphy *wiphy, struct wireless_dev *wdev, u64 cookie);
+ 
+ int mtk_p2p_cfg80211_set_txpower(struct wiphy *wiphy,
+-				 struct wireless_dev *wdev, enum nl80211_tx_power_setting type, int mbm);
++				 struct wireless_dev *wdev, int radio_idx, enum nl80211_tx_power_setting type, int mbm);
+ 
+-int mtk_p2p_cfg80211_get_txpower(struct wiphy *wiphy, struct wireless_dev *wdev, int *dbm);
++int mtk_p2p_cfg80211_get_txpower(struct wiphy *wiphy, struct wireless_dev *wdev, int radio_idx, unsigned int link_id, int *dbm);
+ 
+ int mtk_p2p_cfg80211_deauth(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_deauth_request *req);
+ 
+@@ -535,7 +535,7 @@
+ 
+ int mtk_p2p_cfg80211_start_ap(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_ap_settings *settings);
+ 
+-int mtk_p2p_cfg80211_change_beacon(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_beacon_data *info);
++int mtk_p2p_cfg80211_change_beacon(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_ap_update *params);
+ 
+ int mtk_p2p_cfg80211_mgmt_tx(struct wiphy *wiphy,
+ 			     struct wireless_dev *wdev,
+@@ -547,7 +547,7 @@
+ int mtk_p2p_cfg80211_del_station(struct wiphy *wiphy, struct net_device *dev, struct station_del_parameters *params);
+ //int mtk_p2p_cfg80211_del_station(struct wiphy *wiphy, struct net_device *dev, const u8 *mac);
+ 
+-int mtk_p2p_cfg80211_set_channel(struct wiphy *wiphy, struct cfg80211_chan_def *chandef);
++int mtk_p2p_cfg80211_set_channel(struct wiphy *wiphy, struct net_device *dev, struct cfg80211_chan_def *chandef);
+ 
+ void mtk_p2p_cfg80211_update_mgmt_frame_register(struct wiphy *wiphy, struct wireless_dev *wdev, struct mgmt_frame_regs *upd);
+ 
+diff -ruN a/connectivity/wlan/gen2/os/linux/platform.c b/connectivity/wlan/gen2/os/linux/platform.c
+--- a/connectivity/wlan/gen2/os/linux/platform.c	2026-12-03 15:52:43.346440081 +0400
++++ b/connectivity/wlan/gen2/os/linux/platform.c	2026-12-03 15:52:43.447480483 +0400
+@@ -121,8 +121,8 @@
+ *                              C O N S T A N T S
+ ********************************************************************************
+ */
+-#define WIFI_NVRAM_FILE_NAME   "/etc/firmware/nvram/WIFI"
+-#define WIFI_NVRAM_CUSTOM_NAME "/etc/firmware/nvram/WIFI_CUSTOM"
++#define WIFI_NVRAM_FILE_NAME   "/data/nvram/APCFG/APRDEB/WIFI"
++#define WIFI_NVRAM_CUSTOM_NAME "/data/nvram/APCFG/APRDEB/WIFI_CUSTOM"
+ 
+ /*******************************************************************************
+ *                             D A T A   T Y P E S

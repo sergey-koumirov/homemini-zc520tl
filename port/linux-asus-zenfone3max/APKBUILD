@@ -1,0 +1,72 @@
+# Reference: <https://postmarketos.org/vendorkernel>
+# Kernel config based on: arch/arm64/configs/D281L_defconfig, see make-config.sh
+
+maintainer=""
+pkgname=linux-asus-zenfone3max
+pkgver=3.18.35
+pkgrel=5
+pkgdesc="ASUS ZenFone 3 Max (ZC520TL, E281L) kernel fork"
+arch="aarch64"
+_carch="arm64"
+_flavor="asus-zenfone3max"
+url="https://kernel.org"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="bash bc bison devicepkg-dev flex openssl-dev perl gcc6"
+
+# Compiler: GCC 6 (same choice as the other MT6735 3.18 ports)
+if [ "${CC:0:5}" != "gcc6-" ]; then
+	CC="gcc6-$CC"
+	HOSTCC="gcc6-gcc"
+	CROSS_COMPILE="gcc6-$CROSS_COMPILE"
+fi
+
+# Source
+_repository="android_kernel_asus_mt6737"
+_commit="929eaf8affbd1c3df25134acdc7c304352b82206"
+_config="config-$_flavor.$arch"
+source="
+	$pkgname-$_commit.tar.gz::https://github.com/asus-mt6737-dev/$_repository/archive/$_commit.tar.gz
+	$_config
+	gcc7-give-up-on-ilog2-const-optimizations.patch
+	gcc8-fix-put-user.patch
+	linux3.7to4.5-ARM64-remove-Sun-Solaris-style-flag-on-section.patch
+	add-missing-wind-asus-kconfig.patch
+	fix-himax-tp-lcm-name.patch
+	charger-start-is-normal-boot.patch
+	fix-mtkfb-console-palette.patch
+	E281L-stock.dtb
+"
+builddir="$srcdir/$_repository-$_commit"
+_outdir="out"
+
+prepare() {
+	default_prepare
+	. downstreamkernel_prepare
+}
+
+build() {
+	unset LDFLAGS
+	make O="$_outdir" ARCH="$_carch" CC="${CC:-gcc}" HOSTCC="${HOSTCC:-gcc}" \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1 ))-postmarketOS"
+	# the E281L device tree in the source is outdated; append the one from the stock boot image
+	cat "$_outdir/arch/$_carch/boot/Image.gz" "$srcdir/E281L-stock.dtb" \
+		> "$_outdir/arch/$_carch/boot/Image.gz-dtb"
+}
+
+package() {
+	downstreamkernel_package "$builddir" "$pkgdir" "$_carch" "$_flavor" "$_outdir"
+}
+
+sha512sums="
+7d3e6b309c168bae61f23b1d476072e3922fb93a089e5b89be78bf0f0ad3314c417757506d9e962e3ce9e005dc8bb955f09b1d645c8eeac4ef4358146b51a7ca  linux-asus-zenfone3max-929eaf8affbd1c3df25134acdc7c304352b82206.tar.gz
+ca58aa5bcb9696b52e2db22eaf1f76b386273a306f862fbc05688085e5773cc800c07779df266496e54756807757a90487d7696783f316c1b4da3deb2cba7ff1  config-asus-zenfone3max.aarch64
+77eba606a71eafb36c32e9c5fe5e77f5e4746caac292440d9fb720763d766074a964db1c12bc76fe583c5d1a5c864219c59941f5e53adad182dbc70bf2bc14a7  gcc7-give-up-on-ilog2-const-optimizations.patch
+197d40a214ada87fcb2dfc0ae4911704b9a93354b75179cd6b4aadbb627a37ec262cf516921c84a8b1806809b70a7b440cdc8310a4a55fca5d2c0baa988e3967  gcc8-fix-put-user.patch
+75545ccd0082a119b9ad95fcef3523c939a5c946f8f3a5c3dde15cee1502f6c1011050a0ad5359426f018bb7ceea1c97a28c7665941bc89f365c8d11065ce0f6  linux3.7to4.5-ARM64-remove-Sun-Solaris-style-flag-on-section.patch
+9e6816d9994492f9f1cab9148de3a2ce262e673421c45b849669bfdf84cc6ebea5b76f01dc73dc83a9f3b81d1db944758a40075848feaa76a548d9dabe0a7689  add-missing-wind-asus-kconfig.patch
+c6d8849513af357a3c5ef30944a9354e7826d3121d5fc4cf0f16b6937bd74557803f609955629128f691e31cf525979b4afc7c70cd13a5fda2c91660bfb00bf3  fix-himax-tp-lcm-name.patch
+8971968d072e6940f3460cfe39aeee06cf45c56f07884411bbe992c201793c04faac1a46e534b5a787465204381a3a7aa4f510677dcac7ff475770c9128ea127  charger-start-is-normal-boot.patch
+f4ceedc7fea64b0ea1ab95ab655670ce7f57901ab258a97a1320100eed0fd63ab697e644b99a6321ff5ffb67ba81fee4999850e00723d6a1c670d785d8aa1299  fix-mtkfb-console-palette.patch
+818a90c2b3eeb429b274de97db747cdd4a0f066682e5560c7d6a886eacf8d1f7aa1f3a735b9a595280987c44b4348c1311b988d4616d5b2a1c6af596d380b8fe  E281L-stock.dtb
+"

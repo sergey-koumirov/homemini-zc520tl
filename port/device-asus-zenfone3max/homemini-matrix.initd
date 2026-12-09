@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# Shows that the box is alive: falling symbols on the screen once the system is up.
+
+description="Matrix rain on the phone's screen"
+supervisor=supervise-daemon
+command=/usr/libexec/homemini-matrix
+respawn_delay=5
+
+depend() {
+	need localmount
+	after homemini-wifi msm-fb-refresher
+}
+
+start_pre() {
+	[ -e /sys/kernel/debug/mtkfb ] || return 0
+	# the old kernel: the panel self-check fails and resets the panel every two seconds
+	printf 'esd_check:0' > /sys/kernel/debug/mtkfb
+	# its screen is painted only when asked; the new kernel paints by itself, there the repainter only burns power
+	rc-service -q msm-fb-refresher start
+	return 0
+}

@@ -1,0 +1,15 @@
+config CHARGER_NCP1854
+	tristate "onsemi NCP1854 battery charger"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Switching battery charger found in phones with MediaTek MT6735 family chips,
+	  among them the ASUS ZenFone 3 Max.
+
+config BATTERY_MT6328
+	tristate "MediaTek MT6328 battery voltage"
+	depends on MFD_MT6397
+	help
+	  Battery voltage read through the measuring converter of the MT6328
+	  power-management chip.
+

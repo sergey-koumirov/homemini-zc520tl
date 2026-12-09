@@ -1,0 +1,19 @@
+# Stock firmware read from the phone: proprietary, and holds the IMEI and radio calibration
+backup/
+
+# Login password of the installed system
+tools/pmb/device-password.txt
+
+# Downloaded third-party trees
+src/
+tools/venv/
+tools/mtkclient/
+
+# Logs and local clutter
+*.log
+.DS_Store
+__pycache__/
+
+# Wi-Fi firmware copied from the phone's own stock system: proprietary
+port/firmware-asus-zenfone3max/*
+!port/firmware-asus-zenfone3max/APKBUILD

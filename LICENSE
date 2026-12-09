@@ -1,0 +1,23 @@
+BSD Zero Clause License
+
+Copyright (C) 2026 the HomeMini authors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+--
+
+The above covers the tools, the package files and the documents written for
+this repository. Not covered, because they derive from the Linux kernel and
+carry its licence: the kernel drivers and kernel patches in kernel-drivers/,
+kernel-wifi/ and port/linux-asus-zenfone3max/, and the device tree in
+port/mainline-probe/. Each such file keeps the licence named in its own
+SPDX line or patch header (GPL-2.0 unless it says otherwise).
