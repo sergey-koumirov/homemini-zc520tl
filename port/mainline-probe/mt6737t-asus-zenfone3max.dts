@@ -357,6 +357,28 @@
 		 */
 		input-current-limit-microamp = <1000000>;
 	};
+
+	/*
+	 * The touch screen. Address, interrupt pin, reset pin and supply are those of the stock
+	 * kernel's Himax driver; which chip of the family it is, is not known. The driver powers
+	 * the chip only while a program has the input device open. No keys are named: with any,
+	 * the kernel's own keyboard handler opens the device and the chip is powered for good.
+	 */
+	touchscreen@48 {
+		compatible = "himax,hx852es";
+		reg = <0x48>;
+		interrupt-parent = <&pio>;
+		interrupts = <10 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&pio 62 GPIO_ACTIVE_LOW>;
+		vcca-supply = <&mt6328_vgp1_reg>;
+		vccd-supply = <&mt6328_vio18_reg>;
+	};
+};
+
+/* the touch chip's supply: 2.8 V under the stock kernel */
+&mt6328_vgp1_reg {
+	regulator-min-microvolt = <2800000>;
+	regulator-max-microvolt = <2800000>;
 };
 
 /*

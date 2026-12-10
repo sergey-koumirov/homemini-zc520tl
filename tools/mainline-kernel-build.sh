@@ -28,13 +28,15 @@ scripts/config -e PWM_MTK_DISP -e BACKLIGHT_PWM
 scripts/config -e LCD_CLASS_DEVICE -e LCD_MT6735_SLEEP
 # the two volume buttons, on the keypad block of the processor
 scripts/config -e KEYBOARD_MT6779
+# the touch screen: the Himax chip has a driver in the kernel
+scripts/config -e TOUCHSCREEN_HIMAX_HX852X
 # not built: the chip-name driver does not know this chip, and the display driver has no panel
 # driver to work with (the screen shows the picture the bootloader left)
 scripts/config -d MTK_SOCINFO -d DRM_MEDIATEK
 # Wi-Fi: the vendor stack for the MT6625L radio, and the Wi-Fi core of the kernel built in too
 scripts/config -e CFG80211 -e NL80211_TESTMODE -e MTK_COMBO -e MTK_BTIF -e MTK_COMBO_CHIP_CONSYS_6735 -e MTK_COMBO_COMM -e MTK_COMBO_WIFI --set-str MTK_PLATFORM mt6735
 make ARCH=arm64 LLVM=1 olddefconfig > /dev/null
-grep -q "^CONFIG_CHARGER_NCP1854=y" .config && grep -q "^CONFIG_LCD_MT6735_SLEEP=y" .config && grep -q "^CONFIG_BATTERY_MT6328=y" .config && grep -q "^CONFIG_POWER_RESET_MT6328=y" .config && grep -q "^CONFIG_INPUT_EVDEV=y" .config && grep -q "^CONFIG_MTK_COMBO_WIFI=y" .config && grep -q "^CONFIG_MTK_SOC_THERMAL=y" .config && grep -q "^CONFIG_NVMEM_MTK_EFUSE=y" .config && grep -q "^CONFIG_NF_TABLES_INET=y" .config && grep -q "^CONFIG_NFT_CT=y" .config && grep -q "^CONFIG_PWM_MTK_DISP=y" .config && grep -q "^CONFIG_BACKLIGHT_PWM=y" .config && grep -q "^CONFIG_KEYBOARD_MT6779=y" .config || { echo "the drivers did not make it into the configuration"; exit 1; }
+grep -q "^CONFIG_CHARGER_NCP1854=y" .config && grep -q "^CONFIG_LCD_MT6735_SLEEP=y" .config && grep -q "^CONFIG_BATTERY_MT6328=y" .config && grep -q "^CONFIG_POWER_RESET_MT6328=y" .config && grep -q "^CONFIG_INPUT_EVDEV=y" .config && grep -q "^CONFIG_MTK_COMBO_WIFI=y" .config && grep -q "^CONFIG_MTK_SOC_THERMAL=y" .config && grep -q "^CONFIG_NVMEM_MTK_EFUSE=y" .config && grep -q "^CONFIG_NF_TABLES_INET=y" .config && grep -q "^CONFIG_NFT_CT=y" .config && grep -q "^CONFIG_PWM_MTK_DISP=y" .config && grep -q "^CONFIG_BACKLIGHT_PWM=y" .config && grep -q "^CONFIG_KEYBOARD_MT6779=y" .config && grep -q "^CONFIG_TOUCHSCREEN_HIMAX_HX852X=y" .config || { echo "the drivers did not make it into the configuration"; exit 1; }
 target="${1:-Image.gz}"
 make ARCH=arm64 LLVM=1 KALLSYMS_EXTRA_PASS=1 -j8 "$target" > ~/kbuild/build.log 2>&1 || { grep -E "error|Error" ~/kbuild/build.log | head -20; exit 1; }
 tail -2 ~/kbuild/build.log

@@ -17,11 +17,12 @@ The box's own screen, copied from its framebuffer on 2026-12-09. Two lines are b
 |---|---|
 | Processor | all four cores (the firmware starts one and wishes good luck with the rest) |
 | Storage | internal flash, 22 GB free |
-| Wi-Fi | yes, joins by itself at every start |
+| Wi-Fi | yes, joins by itself at every start; a new network is typed on the glass, a stored one chosen by a tap |
 | USB | a network and a serial port over the cable |
 | Charging | capped at 4.10 V, stopped outside 0–45 °C, "Full" told from the battery's own current |
 | Battery | voltage, temperature, current; switch-off at 3.40 V, start when the cable returns |
 | Screen | text and status lines, dark after a minute, real panel sleep |
+| Touch | yes, with a driver the kernel had all along; its chip is powered only while the screen is lit |
 | Clock | the clock chip, right from the first second (after a fix for the year 1968, no joke) |
 | Watchdog | hardware; a hung system restarts itself |
 | Firewall | nftables |
@@ -60,6 +61,8 @@ Each line cost an evening or more. The full list with reasons is section 5 of th
 - **The 3.18 initramfs is gzip**, the filesystems are made without the newest ext4 options, and nothing uses loop devices. Kernel 3.18 chokes on all three.
 - **Kernel 7.0 switches off whatever nothing claims, 30 seconds after start** — on this phone the USB supply among them. The device tree here marks what must live.
 - **The watchdog's interrupt stays out of the device tree.** With it the kernel feeds the dog exactly as often as the dog bites.
+- **The charger chip forgets its settings the moment the cable goes.** A running phone plugged in again says "Full" at 3.6 V and quietly empties. The driver here writes them again; any other must too.
+- **A touch driver that powers its chip "only while somebody listens" powers it for ever**, because on a normal system somebody always listens. The input layer's `inhibited` file is the real switch.
 - **Two debug files must never be read on 7.0:** the clock summary and the register dumps. Each hangs a processor core.
 - **A locked Mac gives a freshly started phone no network over the cable** and says nothing about it.
 - **A kernel tree is not unpacked on a Mac's default filesystem.** Kernels are built in the container.
