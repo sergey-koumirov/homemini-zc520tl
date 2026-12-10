@@ -502,29 +502,6 @@ static void ncp1854_check_full(struct ncp1854 *chg)
 	power_supply_changed(chg->psy);
 }
 
-/* The regular read also keeps the chip's own watchdog from switching charging off */
-static void ncp1854_poll(struct work_struct *work)
-{
-	struct ncp1854 *chg = container_of(work, struct ncp1854, poll.work);
-	unsigned int state;
-
-	ncp1854_check_temp(chg);
-
-	if (!ncp1854_get_state(chg, &state)) {
-		if (state == NCP1854_STATE_HALTED)
-			ncp1854_read_flags(chg);
-		if (state != chg->state) {
-			dev_info(chg->dev, "state %u -> %u\n", chg->state, state);
-			chg->state = state;
-			power_supply_changed(chg->psy);
-		}
-		ncp1854_check_voltage(chg);
-		ncp1854_check_full(chg);
-	}
-
-	schedule_delayed_work(&chg->poll, NCP1854_POLL);
-}
-
 static int ncp1854_hw_init(struct ncp1854 *chg)
 {
 	struct power_supply_battery_info *bat;
@@ -577,7 +554,52 @@ static int ncp1854_hw_init(struct ncp1854 *chg)
 
 	ncp1854_read_flags(chg);
 
-	return regmap_set_bits(chg->map, NCP1854_CTRL1, NCP1854_CHG_EN);
+	/* not against the temperature guard, when the settings are written again */
+	return regmap_update_bits(chg->map, NCP1854_CTRL1, NCP1854_CHG_EN,
+				  chg->health == POWER_SUPPLY_HEALTH_GOOD ? NCP1854_CHG_EN : 0);
+}
+
+/*
+ * The chip forgets its settings the moment the cable goes, however briefly: seen on the phone,
+ * it then holds the battery at 3.6 V from 100 mA of input and names that "done". One bit that
+ * only the set-up writes tells it; with the cable back, everything is written again.
+ */
+static void ncp1854_check_setup(struct ncp1854 *chg, unsigned int state)
+{
+	unsigned int val;
+
+	if (state == NCP1854_STATE_OFF || regmap_read(chg->map, NCP1854_CTRL2, &val) ||
+	    (val & NCP1854_CHGTO_DIS))
+		return;
+
+	if (ncp1854_hw_init(chg))
+		dev_err(chg->dev, "the settings were lost with the cable and cannot be written again\n");
+	else
+		dev_info(chg->dev, "the settings were lost with the cable: written again\n");
+}
+
+/* The regular read also keeps the chip's own watchdog from switching charging off */
+static void ncp1854_poll(struct work_struct *work)
+{
+	struct ncp1854 *chg = container_of(work, struct ncp1854, poll.work);
+	unsigned int state;
+
+	ncp1854_check_temp(chg);
+
+	if (!ncp1854_get_state(chg, &state)) {
+		if (state == NCP1854_STATE_HALTED)
+			ncp1854_read_flags(chg);
+		ncp1854_check_setup(chg, state);
+		if (state != chg->state) {
+			dev_info(chg->dev, "state %u -> %u\n", chg->state, state);
+			chg->state = state;
+			power_supply_changed(chg->psy);
+		}
+		ncp1854_check_voltage(chg);
+		ncp1854_check_full(chg);
+	}
+
+	schedule_delayed_work(&chg->poll, NCP1854_POLL);
 }
 
 static int ncp1854_probe(struct i2c_client *client)
