@@ -10,6 +10,7 @@ Four drivers and a core start method written for this phone on Linux 7.0 (tree: 
 | `mt6735_smp.c` | starting processor cores 1 to 3 of the MT6735/MT6737, and switching them off again | four cores instead of one; `/sys/devices/system/cpu/cpu*/online` |
 | `mt6735_screen.c` | sleep and wake of the screen the bootloader left running on the MT6735/MT6737 | `/sys/class/lcd/mt6735-screen/lcd_power` (4 asleep, 0 awake) |
 | `auxadc-thermal-mt6735.patch` | the chip's three temperature sensors, as an addition to the kernel's own `auxadc_thermal.c` | `/sys/class/thermal/`: `soc-thermal` (the hottest), `cpu-thermal`, `gpu-thermal`, `modem-thermal` |
+| `rtc-mt6397-year-1968.patch` | the clock chip's year, which the phone's software keeps as a count from 1968, as a fix to the kernel's own `rtc-mt6397` | the date is right, not 60 years ahead |
 | `Kconfig.add`, `Kconfig.reset.add`, `Kconfig.lcd.add` | the configuration entries | added to `drivers/power/supply/Kconfig`, `drivers/power/reset/Kconfig` and `drivers/video/backlight/Kconfig` |
 | `apply.py` | copies the sources into a kernel tree and makes the edits to existing files; safe to run again | — |
 
@@ -21,7 +22,7 @@ python3 kernel-drivers/apply.py /path/to/linux
 
 Then `CONFIG_CHARGER_NCP1854=y`, `CONFIG_BATTERY_MT6328=y`, `CONFIG_POWER_RESET_MT6328=y`, `CONFIG_LCD_CLASS_DEVICE=y` and `CONFIG_LCD_MT6735_SLEEP=y` are set. In this repository `tools/mainline-kernel-build.sh` does all of it; see section 7 of `docs/GUIDE.md`.
 
-Besides the `Kconfig` entries and `Makefile` lines, `apply.py` adds two entries, `mt6328-battery` and `mt6328-poweroff`, to the sub-device list of the MT6328 in `drivers/mfd/mt6397-core.c`: that core driver creates its sub-devices from a fixed list.
+Besides the `Kconfig` entries and `Makefile` lines, `apply.py` adds three entries — `mt6328-battery`, `mt6328-poweroff` and the clock chip — to the sub-device list of the MT6328 in `drivers/mfd/mt6397-core.c`: that core driver creates its sub-devices from a fixed list. It also gives the MT6328's interrupt list the chip's real numbers (`include/linux/mfd/mt6328/core.h`), keeps one watchdog source of the link to that chip off (`drivers/soc/mediatek/mtk-pmic-wrap.c`), and makes the hardware watchdog's driver set its own mode (`drivers/watchdog/mtk_wdt.c`); the reasons are in `docs/GUIDE.md`, 7.5, 7.13 and 7.14.
 
 `mt6735_smp.c` is not a driver but a start method for processor cores 1 to 3 (`enable-method = "mediatek,mt6735-smp"`): the firmware's `CPU_ON` leaves switching a core's power on to the kernel, and this does both. `apply.py` puts it into `arch/arm64/kernel/` and adds it to the fixed list of start methods in `cpu_ops.c`.
 
@@ -43,7 +44,7 @@ battery: battery {
 		compatible = "onnn,ncp1854";
 		reg = <0x36>;
 		monitored-battery = <&battery>;
-		input-current-limit-microamp = <500000>;
+		input-current-limit-microamp = <1000000>;
 	};
 };
 ```
@@ -62,7 +63,7 @@ screen-sleep@14011000 {
 
 ## What they do
 
-Charger: sets the charge voltage, charge current, end-of-charge current and input current limit from the device tree; switches charging on; reads the chip every ten seconds; stops charging while the battery is outside `operating-range-celsius` and resumes 3 °C inside it. Voltage, current and input limit can be changed at run time through the power-supply files.
+Charger: sets the charge voltage, charge current, end-of-charge current and input current limit from the device tree; switches charging on; reads the chip every ten seconds; writes the settings again when the chip has lost them with the cable; stops charging while the battery is outside `operating-range-celsius` and resumes 3 °C inside it. Voltage, current and input limit can be changed at run time through the power-supply files.
 
 The charger's `status` becomes `Full` either at the chip's own "done" or, where the battery driver gives the battery's current, when the chip holds the target voltage and the battery takes less than `charge_term_current` at that voltage for three readings: the phone is fed through the chip's measuring resistor and can keep the chip from ever saying "done".
 
@@ -74,7 +75,7 @@ Power-off: clears the power-hold bit in the chip's clock block. With a charger p
 
 ## Limits
 
-- Written from MediaTek's 3.18 vendor drivers for the same chips and from measurements on one phone; the datasheets were not at hand. Charger state numbers that were never seen on the phone are marked as such in the source.
+- Written from MediaTek's 3.18 vendor drivers for the same chips and from measurements on one phone; of the chips' datasheets only that of the charger's sister chip, NCP1855, was read. Charger state numbers that were never seen on the phone are marked as such in the source.
 - The thermistor table and its pull-up resistor in `mt6328_battery.c` are those of this phone's battery, from its stock device tree. Another phone needs its own.
 - The charger driver finds the temperature by the battery driver's name, `mt6328-battery`. Without it, it charges unguarded and says so once in the kernel log.
 - No battery percentage, no reverse (USB host) mode of the charger. The gauge's scale carries this board's resistor (10 mΩ) and the vendor's correction (77 %); it was not checked against a meter.

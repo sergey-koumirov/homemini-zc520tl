@@ -5,7 +5,8 @@ The text console has no font taller than 32 pixels, so the lines are drawn strai
 framebuffer: the glyphs of a console font, enlarged by whole factors. The console itself is
 put into graphics mode meanwhile, so that it does not draw over the picture.
 
-The screen's light goes off a minute after the last press of a button; any button lights it.
+The screen's light goes off a minute after the last press of a button or touch of the glass;
+any button lights it.
 
 Where the glass answers (kernel 7.0), a tap on the lit screen opens two pages for Wi-Fi: the
 stored networks, one tap to join one, and a new network typed on the glass. Nothing is searched

@@ -8,7 +8,8 @@
  *
  * Register layout, value tables and the start-up sequence follow MediaTek's vendor driver
  * for the same chip (drivers/misc/mediatek/power/mt6735/ncp1854.c and charging_hw_ncp1854.c
- * in the 3.18 kernel of the ASUS ZenFone 3 Max). The datasheet was not at hand.
+ * in the 3.18 kernel of the ASUS ZenFone 3 Max). The chip's own datasheet was not at hand;
+ * that of its sister NCP1855, with the same registers, was read later.
  */
 
 #include <linux/bitfield.h>

@@ -27,6 +27,7 @@ How far this text has been tested: it is written from one conversion, in the ord
 | Clock | correct (clock chip, time server over Wi-Fi) | correct from the first second (clock chip, time server over Wi-Fi; 7.13) |
 | Power button shuts down | yes | yes; with the cable in, a switch-off ends in a restart (7.6a) |
 | Screen goes dark by itself | no | yes, after a minute; a volume button lights it (7.9) |
+| Touch screen | not tried | yes; a Wi-Fi network is typed and chosen on it (7.8a, 7.9a) |
 | Firewall | none: `nftables` does not start | yes (7.14) |
 | Log files limited | no | yes (7.14) |
 | Restart when everything hangs | kernel only | kernel and user space (7.14) |
@@ -619,7 +620,7 @@ Then, and after every change to a driver:
 sh tools/mainline-kernel-build.sh
 ```
 
-The first build takes several minutes; later ones seconds. The result is `backup/mainline/vmlinuz-own`, about 9.3 MB. The script runs `kernel-drivers/apply.py`, which copies the sources into `drivers/power/supply/`, `drivers/power/reset/` and `drivers/video/backlight/` (the screen's sleep, 7.8) and edits existing files: the `Kconfig` and `Makefile` of both folders, and the sub-device list of the power-management chip's core driver (`drivers/mfd/mt6397-core.c`), which creates its sub-devices from a fixed list. It also puts `mt6735_smp.c` into `arch/arm64/kernel/` and adds it to that folder's `Makefile` and to the list of start methods in `cpu_ops.c` (7.11), and applies `auxadc-thermal-mt6735.patch` to the kernel's MediaTek sensor driver (7.12). The build script switches on `MTK_SOC_THERMAL` and `NVMEM_MTK_EFUSE` for it. For the clock chip (7.13) `apply.py` adds a sub-device to the same list and applies `rtc-mt6397-year-1968.patch`, and the build script builds the driver in. One more edit goes to the driver of the link to the power-management chip (`mtk-pmic-wrap.c`): it enabled a watchdog source that the bootloader and the 3.18 kernel keep off, and that source fired once at every start ("unexpected interrupt"). A further edit goes to the hardware watchdog's driver (`drivers/watchdog/mtk_wdt.c`): it sets its own mode when it takes over the watchdog the bootloader left running (rule 16). And one to the list of the power-management chip's interrupts (`include/linux/mfd/mt6328/core.h`), which gets the chip's real numbers (7.13). Two drivers are left out of the build because they only complain on this phone: the chip-information driver and the display driver.
+The first build takes several minutes; later ones seconds. The result is `backup/mainline/vmlinuz-own`, about 9.3 MB. The script runs `kernel-drivers/apply.py`, which copies the sources into `drivers/power/supply/`, `drivers/power/reset/` and `drivers/video/backlight/` (the screen's sleep, 7.8) and edits existing files: the `Kconfig` and `Makefile` of both folders, and the sub-device list of the power-management chip's core driver (`drivers/mfd/mt6397-core.c`), which creates its sub-devices from a fixed list. It also puts `mt6735_smp.c` into `arch/arm64/kernel/` and adds it to that folder's `Makefile` and to the list of start methods in `cpu_ops.c` (7.11), and applies `auxadc-thermal-mt6735.patch` to the kernel's MediaTek sensor driver (7.12). The build script switches on `MTK_SOC_THERMAL` and `NVMEM_MTK_EFUSE` for it. For the clock chip (7.13) `apply.py` adds a sub-device to the same list and applies `rtc-mt6397-year-1968.patch`, and the build script builds the driver in. One more edit goes to the driver of the link to the power-management chip (`mtk-pmic-wrap.c`): it enabled a watchdog source that the bootloader and the 3.18 kernel keep off, and that source fired once at every start ("unexpected interrupt"). A further edit goes to the hardware watchdog's driver (`drivers/watchdog/mtk_wdt.c`): it sets its own mode when it takes over the watchdog the bootloader left running (rule 16). And one to the list of the power-management chip's interrupts (`include/linux/mfd/mt6328/core.h`), which gets the chip's real numbers (7.13). The build script also switches on the kernel's own driver for the touch chip (7.8a). Two drivers are left out of the build because they only complain on this phone: the chip-information driver and the display driver.
 
 Why `g_cdc` is left out: it holds the USB port, and the early-boot scripts then cannot set up their own gadget. Without it they create a USB network (NCM) that a Mac accepts, the start runs through to the full system, and the phone is reached with:
 
@@ -655,7 +656,7 @@ Back to 3.18, from either kernel: the same command with `backup/mainline/boot-pa
 
 ### 7.6 The charger driver
 
-`kernel-drivers/ncp1854_charger.c`, compatible `onnn,ncp1854`. The chip runs its own charge cycle; the driver sets the limits, switches charging on, reports, and reads the chip every ten seconds. The datasheet could not be fetched: register layout and value tables follow MediaTek's 3.18 vendor driver, and what was measured on the phone. State numbers never seen on the phone are marked in the source as remembered, not verified.
+`kernel-drivers/ncp1854_charger.c`, compatible `onnn,ncp1854`. The chip runs its own charge cycle; the driver sets the limits, switches charging on, reports, and reads the chip every ten seconds. The chip's own datasheet could not be fetched: register layout and value tables follow MediaTek's 3.18 vendor driver, and what was measured on the phone. The datasheet of the sister chip NCP1855, which has the same registers, was read later and is named where it is used. State numbers never seen on the phone are marked in the source as remembered, not verified.
 
 Under `/sys/class/power_supply/ncp1854-charger/`:
 
@@ -683,7 +684,7 @@ What the driver had to learn:
 
 `done` is not wanted here either. This phone has no battery switch (the chip's status bit says so), so in `done` the charger stops and the phone runs from the battery; the voltage fell to 3.98 V at once, which is the chip's restart level (97 % of the target), and charging began again 40 seconds later, to end again 40 seconds after that. In `constant voltage` the charger feeds the phone and holds the battery at 4.10 V, with no such cycling. The stock system reaches `done` because a sleeping phone draws far less than 200 mA.
 
-Only `standby`, `constant voltage`, `done` and the fault state were seen on the phone; the other names follow the sister chip's datasheet. The battery's own current is not measured by anything on the phone.
+Only `standby`, `constant voltage`, `done` and the fault state were seen on the phone; the other names follow the sister chip's datasheet.
 
 **Low battery.** With no cable, the driver reads the battery every 10 seconds and switches the phone off in an orderly way at the third reading in a row under the level in the device tree (`voltage-min-design-microvolt`, 3.40 V). With a cable in it never does. Tested with a boot image whose only difference was the level raised to 4.05 V: 20 seconds after the driver saw the cable go, it wrote `battery at 3996 mV and no cable: switching off`, the services stopped in 7 seconds, the phone was off and stayed off until the cable returned. At the real level (2026-12-07): 8 h 47 min after the cable went, `battery at 3396 mV and no cable: switching off`; the phone stayed off for 8.5 hours and started by itself when the cable returned, the battery at 3544 mV. Again on 2026-12-08, from a full charge and with the lower draw of 7.16: 14 h 36 min, then `battery at 3371 mV and no cable: switching off`. The first test showed that the battery's 4.10 V is the charger's doing: with the cable out it read 4.00 V at once.
 
@@ -770,7 +771,7 @@ The text console has no font taller than 32 pixels, so the program draws straigh
 
 The clock shown there is right from the start (7.13).
 
-**The light goes off after a minute, and the screen sleeps.** The status program switches the screen's light off 60 seconds after the last press of a button and then puts the screen to sleep (7.8); at any press the screen wakes, then the light comes on. The picture is drawn first, the light follows. The power button keeps its meaning, shutting down.
+**The light goes off after a minute, and the screen sleeps.** The status program switches the screen's light off 60 seconds after the last press of a button or touch of the glass and then puts the screen to sleep (7.8); at any press the screen wakes, then the light comes on. The picture is drawn first, the light follows. The power button keeps its meaning, shutting down.
 
 - **The light.** It hangs on the display's own light block (`disp_pwm`, `0x1100e000`), which the kernel's driver for the MT8173 serves unchanged. The device tree switches the block on and adds a `pwm-backlight` node with the bootloader's own values (26 MHz in 1024 steps, full brightness), and the build script builds both drivers in. The block's power domain is taken out of its node, because the display domain is not described (7.8). The result is `/sys/class/backlight/backlight`; `bl_power` 4 is off, 0 is on. Switched off, the block keeps running at zero brightness: that is the driver's way for a light with no separate switch.
 - **The volume buttons.** Only the power button is on the power-management chip; no press of a volume button reaches its second key ("home"). Both volume buttons are keys 0 and 1 of the processor's keypad block (`0x10003000`), as the stock device tree says, and the kernel had no description of it. With a node for it and the driver of its relative MT6779 built in, they arrive as volume-down and volume-up on a second input device. The node names the block's clock; without a user the kernel switches that clock off.
@@ -1068,14 +1069,14 @@ Both kernels:
 - Power-off with the cable in is a restart.
 - Whether the link to the radio really sleeps between transfers is not measured.
 - That cron starts the log rotation by itself was seen on 2026-12-09 at 02:00 UTC (its status file rewritten); a rotation itself has not come due yet, the first being expected on 2026-12-14.
-- The box knows one Wi-Fi network; carried elsewhere it joins nothing and cannot be reached without the cable.
+- A network the box has not stored is typed on its glass (7.9a); until then, carried elsewhere, it joins nothing and is reached by the cable only. A stored network cannot be removed from the glass.
 - The service log shows the first start stage's output twice (7.15).
 - No way to change the processor speed while running: it stays at the bootloader's 819 MHz and 1.15 V, and the only guard against heat is the switch-off at 99 °C (7.12). Not measured in a closed or warm place. A lower voltage at reduced speed and fewer cores were measured (7.16) and not applied.
 - No battery percentage. The current gauge's scale is not checked against a meter.
 - The radio's power saving has had no soak test.
 - Over Wi-Fi the name `homemini.local` is not answered at the set-up Mac, and the fault is not in the box (traced 2026-12-09). The Mac's question arrives on the box's `wlan0`, and the box sends its answer there; asked directly at its Wi-Fi address the box's name service answers; plain broadcast and direct packets from the box reach the Mac. What does not reach the Mac over Wi-Fi are packets to the name service's group (`224.0.0.251`): none from the box and none from two other devices the box hears, in 30 seconds of listening at both ends; over the cable the same listener hears them. The Mac was on the 5 GHz band, the box on 2.4 GHz. Whether the router fails to pass such packets between its bands or the Mac's side drops them is not settled; the router's own name service does not know the box either. Until then the number on the box's screen is the way in over Wi-Fi; a fixed address by a reservation on the router would make it lasting.
 - The temperature reading is not compared against 3.18.
-- The charger and battery drivers follow vendor code, not the chips' datasheets.
+- The charger and battery drivers follow vendor code; of the chips' datasheets only that of the charger's sister chip (NCP1855) was read.
 
 ## 12. Versions used
 
