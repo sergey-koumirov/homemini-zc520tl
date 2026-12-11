@@ -5,9 +5,9 @@ A reproducible procedure for replacing Android on this phone with Nura (formerly
 Two kernels are covered, and one root filesystem serves both:
 
 - **Part A — the vendor 3.18 kernel.** The complete system: Wi-Fi, SSH, the screen. The phone lived on it first; it is kept as a rescue image.
-- **Part B — kernel 7.0** from the mt6735-mainline project, with a device tree, four drivers and a start method for the processor cores written here, and MediaTek's Wi-Fi stack carried onto it. It boots the same system and adds what 3.18 cannot do properly — a capped, temperature-guarded charge, honest battery readings, a firewall and a screen that sleeps. This is the kernel the phone lives on.
+- **Part B — kernel 7.0** from the mt6735-mainline project, with a device tree, five drivers and a start method for the processor cores written here, and MediaTek's Wi-Fi stack carried onto it. It boots the same system and adds what 3.18 cannot do properly — a capped, temperature-guarded charge, honest battery readings, a firewall, a screen that sleeps and cores that slow down while the box waits. This is the kernel the phone lives on.
 
-**Status (2026-12-10).** On 3.18 the phone starts when power arrives, joins Wi-Fi by itself and is reached by SSH. On 7.0, its daily kernel, it does the same on all four cores, charges to its cap, shows the battery's voltage and current on its screen, draws 177 mA idle and runs 14 h 36 min on its battery. Its touch screen works there too, and a Wi-Fi network is typed and chosen on the glass.
+**Status (2026-12-11).** On 3.18 the phone starts when power arrives, joins Wi-Fi by itself and is reached by SSH. On 7.0, its daily kernel, it does the same on all four cores, charges to its cap, shows the battery's voltage and current on its screen, slows its cores down while it waits and draws about 130 mA idle (177 mA when it ran 14 h 36 min on its battery). Its touch screen works there too, and a Wi-Fi network is typed and chosen on the glass.
 
 How far this text has been tested: it is written from one conversion, in the order that works, not replayed from a clean start. Points that have not been run as written are marked *not verified*.
 
@@ -22,11 +22,12 @@ How far this text has been tested: it is written from one conversion, in the ord
 | Screen | text console | text console on the bootloader's picture |
 | Charging | yes, to the cell's full 4.375 V | yes, capped at 4.1 V, stopped outside 0–45 °C |
 | Battery voltage and temperature | yes | yes |
-| Chip temperature | yes, with slowing-down | yes, three sensors; switch-off at 99 °C, no slowing-down (7.12) |
+| Chip temperature | yes, with slowing-down | yes, three sensors; switch-off at 99 °C, no slowing-down when hot (7.12) |
+| Processor speed follows the load | not looked at | yes, three steps: 819, 409 and 205 MHz (7.16) |
 | Battery percentage | **stuck at 60 %, meaningless** (rule 12) | none |
 | Clock | correct (clock chip, time server over Wi-Fi) | correct from the first second (clock chip, time server over Wi-Fi; 7.13) |
 | Power button shuts down | yes | yes; with the cable in, a switch-off ends in a restart (7.6a) |
-| Screen goes dark by itself | no | yes, after a minute; a volume button lights it (7.9) |
+| Screen goes dark by itself | no | yes, after a minute, or at once by a volume button; a volume button lights it again (7.9) |
 | Touch screen | not tried | yes; a Wi-Fi network is typed and chosen on it (7.8a, 7.9a) |
 | Firewall | none: `nftables` does not start | yes (7.14) |
 | Log files limited | no | yes (7.14) |
@@ -89,7 +90,7 @@ Everything on the phone is erased by this procedure.
 | `port/openmttools/` | open replacements for MediaTek's Wi-Fi loader and launcher |
 | `port/firmware-asus-zenfone3max/` | package recipe for the phone's own Wi-Fi firmware; the files themselves are not included |
 | `port/mainline-probe/` | kernel 7.0: device tree for this phone, and an early-boot hook for the ready-built kernel |
-| `kernel-drivers/` | kernel 7.0: the charger, battery and power-off drivers, the start method for processor cores 1 to 3, the patches for the chip's temperature sensors and for the clock chip's year, and `apply.py`, which puts them into a kernel tree |
+| `kernel-drivers/` | kernel 7.0: the charger, battery, power-off and processor speed drivers, the screen's sleep, the start method for processor cores 1 to 3, the patches for the chip's temperature sensors and for the clock chip's year, and `apply.py`, which puts them into a kernel tree |
 | `kernel-wifi/` | kernel 7.0: the patch that carries MediaTek's Wi-Fi stack onto this kernel and chip, and `apply.py`, which puts stack and patch into a kernel tree |
 | `tools/preloader-catch.py` | answers the phone's preloader in the 0.3 s it listens at every start |
 | `tools/mtk-harvest.sh` | reads all stock partitions except `userdata` and `cache` |
@@ -537,6 +538,7 @@ The same file serves as the template for new boot images (load addresses, page s
 | `vusb33`, `vaux18`, `vio28`, `vaud28` always-on | rule 15; `vaud28` is the current gauge's analog supply (7.7) |
 | `i2c1` with `charger@36`, and a `simple-battery` node | the charger (7.6): charge to 4.1 V at 1 A, 1000 mA from the cable, no charging outside 0–45 °C |
 | `touchscreen@48` on `i2c1`, and `vgp1` held at 2.8 V | the touch screen (7.8a) |
+| `vproc` between 0.95 and 1.10 V, and both supplies named in `cpu0` | the cores' supply for the three speeds (7.16) |
 | display power domain deleted from the `spm` node | the screen (7.8) |
 | `simple-framebuffer` at `0xbb330000` | the screen (7.8) |
 | `btif`, `btif_tx`, `btif_rx`, `consys`, `wifi`, and a compatible on the radio's reserved memory | Wi-Fi (7.10) |
@@ -620,7 +622,7 @@ Then, and after every change to a driver:
 sh tools/mainline-kernel-build.sh
 ```
 
-The first build takes several minutes; later ones seconds. The result is `backup/mainline/vmlinuz-own`, about 9.3 MB. The script runs `kernel-drivers/apply.py`, which copies the sources into `drivers/power/supply/`, `drivers/power/reset/` and `drivers/video/backlight/` (the screen's sleep, 7.8) and edits existing files: the `Kconfig` and `Makefile` of both folders, and the sub-device list of the power-management chip's core driver (`drivers/mfd/mt6397-core.c`), which creates its sub-devices from a fixed list. It also puts `mt6735_smp.c` into `arch/arm64/kernel/` and adds it to that folder's `Makefile` and to the list of start methods in `cpu_ops.c` (7.11), and applies `auxadc-thermal-mt6735.patch` to the kernel's MediaTek sensor driver (7.12). The build script switches on `MTK_SOC_THERMAL` and `NVMEM_MTK_EFUSE` for it. For the clock chip (7.13) `apply.py` adds a sub-device to the same list and applies `rtc-mt6397-year-1968.patch`, and the build script builds the driver in. One more edit goes to the driver of the link to the power-management chip (`mtk-pmic-wrap.c`): it enabled a watchdog source that the bootloader and the 3.18 kernel keep off, and that source fired once at every start ("unexpected interrupt"). A further edit goes to the hardware watchdog's driver (`drivers/watchdog/mtk_wdt.c`): it sets its own mode when it takes over the watchdog the bootloader left running (rule 16). And one to the list of the power-management chip's interrupts (`include/linux/mfd/mt6328/core.h`), which gets the chip's real numbers (7.13). The build script also switches on the kernel's own driver for the touch chip (7.8a). Two drivers are left out of the build because they only complain on this phone: the chip-information driver and the display driver.
+The first build takes several minutes; later ones seconds. The result is `backup/mainline/vmlinuz-own`, about 9.3 MB. The script runs `kernel-drivers/apply.py`, which copies the sources into `drivers/power/supply/`, `drivers/power/reset/` and `drivers/video/backlight/` (the screen's sleep, 7.8) and edits existing files: the `Kconfig` and `Makefile` of both folders, and the sub-device list of the power-management chip's core driver (`drivers/mfd/mt6397-core.c`), which creates its sub-devices from a fixed list. It also puts `mt6735_smp.c` into `arch/arm64/kernel/` and adds it to that folder's `Makefile` and to the list of start methods in `cpu_ops.c` (7.11), and applies `auxadc-thermal-mt6735.patch` to the kernel's MediaTek sensor driver (7.12). The build script switches on `MTK_SOC_THERMAL` and `NVMEM_MTK_EFUSE` for it. For the clock chip (7.13) `apply.py` adds a sub-device to the same list and applies `rtc-mt6397-year-1968.patch`, and the build script builds the driver in. One more edit goes to the driver of the link to the power-management chip (`mtk-pmic-wrap.c`): it enabled a watchdog source that the bootloader and the 3.18 kernel keep off, and that source fired once at every start ("unexpected interrupt"). A further edit goes to the hardware watchdog's driver (`drivers/watchdog/mtk_wdt.c`): it sets its own mode when it takes over the watchdog the bootloader left running (rule 16). And one to the list of the power-management chip's interrupts (`include/linux/mfd/mt6328/core.h`), which gets the chip's real numbers (7.13). And two to the power-management chip's regulator table (`drivers/regulator/mt6328-regulator.c`): the processor supply's voltage register and the memory supply's on-bit (7.12). `apply.py` also puts `mt6735_cpufreq.c` into `drivers/cpufreq/` with its `Kconfig` entry, and the build script switches it on (7.16). The build script also switches on the kernel's own driver for the touch chip (7.8a). Two drivers are left out of the build because they only complain on this phone: the chip-information driver and the display driver.
 
 Why `g_cdc` is left out: it holds the USB port, and the early-boot scripts then cannot set up their own gadget. Without it they create a USB network (NCM) that a Mac accepts, the start runs through to the full system, and the phone is reached with:
 
@@ -771,12 +773,12 @@ The text console has no font taller than 32 pixels, so the program draws straigh
 
 The clock shown there is right from the start (7.13).
 
-**The light goes off after a minute, and the screen sleeps.** The status program switches the screen's light off 60 seconds after the last press of a button or touch of the glass and then puts the screen to sleep (7.8); at any press the screen wakes, then the light comes on. The picture is drawn first, the light follows. The power button keeps its meaning, shutting down.
+**The light goes off after a minute, and the screen sleeps.** The status program switches the screen's light off 60 seconds after the last press of a button or touch of the glass and then puts the screen to sleep (7.8); at any press the screen wakes, then the light comes on. A volume button pressed while the screen is lit puts it to sleep at once; on the Wi-Fi pages what was typed is dropped, as after the minute. Only a press counts, not the release that follows it: the release would light the screen again. The picture is drawn first, the light follows. The power button keeps its meaning, shutting down.
 
 - **The light.** It hangs on the display's own light block (`disp_pwm`, `0x1100e000`), which the kernel's driver for the MT8173 serves unchanged. The device tree switches the block on and adds a `pwm-backlight` node with the bootloader's own values (26 MHz in 1024 steps, full brightness), and the build script builds both drivers in. The block's power domain is taken out of its node, because the display domain is not described (7.8). The result is `/sys/class/backlight/backlight`; `bl_power` 4 is off, 0 is on. Switched off, the block keeps running at zero brightness: that is the driver's way for a light with no separate switch.
 - **The volume buttons.** Only the power button is on the power-management chip; no press of a volume button reaches its second key ("home"). Both volume buttons are keys 0 and 1 of the processor's keypad block (`0x10003000`), as the stock device tree says, and the kernel had no description of it. With a node for it and the driver of its relative MT6779 built in, they arrive as volume-down and volume-up on a second input device. The node names the block's clock; without a user the kernel switches that clock off.
 
-Tested on the phone: dark after a minute, each volume button lights it.
+Tested on the phone: dark after a minute, each volume button lights it. The sleep by button (2026-12-11), with presses sent into the keypad's input device by a script: lit, volume down, dark; volume down, lit; volume up, dark, and still dark six seconds later. The same presses before the change left the screen lit. Not yet pressed by a finger.
 
 ### 7.9a Wi-Fi from the screen
 
@@ -861,7 +863,7 @@ Measured, on the cable with charging on, in open air at room temperature:
 
 The rise flattened: about 1 °C in the last two minutes. The battery sensor understates the chip by 14 to 24 °C.
 
-**No slowing-down.** Nothing lowers the processor speed when the chip gets warm; the switch-off is the only guard. The measurement shows why that is enough for now: the bootloader leaves the processor clock at 819 MHz, a little over half of this chip's 1.45 GHz, kernel 7.0 never raises it, and at that speed full load stays 30 °C under the limit. Speed control would be needed to run faster, not to stay cool. What it would take: a switch for the processor clock in the chip's clock driver (the clock has to be parked on another source while its own is changed), a table of speeds and voltages from the vendor kernel, and a working read-back of the processor voltage — the regulator reports 600 mV today, which cannot be true.
+**No slowing-down.** Nothing lowers the processor speed when the chip gets warm; the switch-off is the only guard. The measurement shows why that is enough for now: the bootloader leaves the processor clock at 819 MHz, a little over half of this chip's 1.45 GHz, kernel 7.0 never raises it, and at that speed full load stays 30 °C under the limit. Speed control would be needed to run faster, not to stay cool. What it would take: a switch for the processor clock in the chip's clock driver (the clock has to be parked on another source while its own is changed), a table of speeds and voltages from the vendor kernel, and a working read-back of the processor voltage — the regulator reported 600 mV, which was not true: the kernel's table for the power-management chip read the processor supply's voltage from the register of another supply (`drivers/regulator/mt6328-regulator.c`, `buck_vproc`: `MT6328_VPA_CON11` where `MT6328_VPROC_CON11` belongs). Read from the chip, the processor's register (`0x048a`) holds 0x58, 1.15 V; the other (`0x0666`) holds 0, which the table turned into 600 mV. A voltage set through the kernel would have gone to the wrong supply as well. `kernel-drivers/apply.py` corrects the entry, and beside it the memory supply's on-bit, which was read from `0x04ae` where the vendor's code has it in `0x0a40`. Since then (2026-12-11) the kernel reports `vproc` 1150000 µV and `vsram` enabled, with the chip's registers the same before and after. Still open: the kernel counts the memory supply's voltage from 700 mV and the vendor's code from 600 mV, 1.35 V against 1.25 V for the same register value; no measurement decides it. Since 2026-12-11 the speed does drop while the box waits (7.16); that is another matter than heat, and under load the cores run at the same 819 MHz.
 
 With the cable in, a switch-off ends in a restart (7.6a).
 
@@ -916,6 +918,46 @@ Measured on 2026-12-08 as described in 7.7: idle, Wi-Fi joined, four cores, from
 | with the screen-sleep driver, the light off: awake | 240 mA |
 | the same, asleep through the kernel's switch (7.8): by hand twice, and by the status program after a restart | 176, 172 and 177 mA |
 
+**The cores' supply at 1.10 V (2026-12-11).** The bootloader leaves the cores at 819 MHz and 1.15 V; the vendor's table for this chip grade (`mt_cpufreq.c`, "37T: 1.45G", the phone's fuse code 0x42 from its 3.18 log) gives 1.10 V for that speed. The device tree asks for 1.10 V, and the kernel sets it at 0.22 s (`vproc: Bringing 1150000uV into 1100000-1100000uV`), once its regulator table reads the right register (7.12). The power-management chip reports the voltage it applies (`0x0490`): 0x50 after it, 0x58 before.
+
+| Setting, in turns on one settled run, four rounds of 25 s each | Mean draw | Lowest reading |
+|---|---|---|
+| 1.15 V, as the bootloader leaves it | 161.5 mA | 147 to 149 mA |
+| cores at 1.10 V | 151.0 mA | 136 to 138 mA |
+| cores at 1.10 V and their memory's supply 0.05 V lower too | 153.4 mA | 136 to 138 mA |
+
+About 10 mA, some 6 %, at the same speed. The memory's supply gains nothing measurable and is left at the bootloader's value; it does not follow the cores' by itself (one step down on the cores' register, and the memory's applied value stood). After a restart with the lasting image: 152.4 mA over four rounds, lowest readings 138 to 139 mA. The turns were made with a test kernel whose power-chip registers can be written (the regmap debug file, one `#define`; not kept); a run begun a minute after a start drifts by 15 mA while the box settles, so the figures above are from a box eight minutes up. That day's 161.5 mA at 1.15 V stands against the 177 mA of 2026-12-08 in the table above: another day, another network, and the touch chip unpowered in the dark; the two are not one series.
+
+**Slower and lower, by hand (2026-12-11, not applied).** The processor clock's divider (`0x10000008`, low five bits: 8 full, 10 half, 11 a quarter, the vendor's codes) is switched on the running box, as the vendor's code does; a fixed loop took 285, 574 and 1150 ms at the three settings and 285 ms again when put back. The voltages are the vendor's table's for the next speed above; the memory's supply is moved with the cores', 16 register steps above them as the bootloader leaves it. Up: memory, cores, then speed. Down: speed, cores, then memory.
+
+| Setting, in turns on one settled run, four rounds of 25 s each | Mean draw | Lowest reading |
+|---|---|---|
+| 819 MHz at 1.10 V, the box's setting | 155.1 mA | 136 to 140 mA |
+| 205 MHz at 1.10 V: the speed alone | 142.2 mA | 128 to 131 mA |
+| 409 MHz at 1.00 V | 127.8 mA | 115 to 116 mA |
+| 205 MHz at 0.95 V | 122.0 mA | 107 to 109 mA |
+
+A waiting box at 205 MHz and 0.95 V draws 33 mA less than at its present setting, a fifth; at 409 MHz and 1.00 V, 27 mA less. The speed alone gave 13 mA here, where the single runs of 2026-12-08 below showed nothing: those were one run a setting, with up to 15 mA between runs, and these are turns within one run. The driver below makes it the box's own behaviour.
+
+**The processor slows down while the box waits (2026-12-11).** `kernel-drivers/mt6735_cpufreq.c` gives the kernel three steps — 819 MHz at 1.10 V, 409.5 MHz at 1.00 V, 204.75 MHz at 0.95 V — and the kernel's own governor (`schedutil`) picks one from the load: up to about a fifth busy the lowest, up to about two fifths the middle one. Under `/sys/devices/system/cpu/cpu0/cpufreq/`: `scaling_cur_freq`, `scaling_available_frequencies`, `stats/time_in_state`.
+
+- **Why a driver of its own.** The kernel's MediaTek speed driver retunes the clock's source and wants a parking switch this chip's clock driver lacks, and it reckons the memory supply in volts, on the scale that is in doubt (7.12). This one switches the divider only (register `0x08` of the block at `0x10000000`, `infracfg` in the kernel's device tree), as the vendor's code does on running cores, and asks for the register values that were measured.
+- **Order.** Up: the memory's supply, the cores' supply, then the speed. Down: the speed first. The supplies move one step of the table at a time, so that the memory's stays within the vendor's 200 mV of the cores'; it is kept 16 register steps above them at every step (at its start the driver brings it there from the bootloader's 24). A change that fails half-way leaves more voltage than the speed needs, never less.
+- **Device tree:** `proc-supply` and `sram-supply` in `cpu0`, and `vproc` allowed between 0.95 and 1.10 V.
+- **Restart.** At an orderly restart or power-off the kernel returns the cores to the fastest step first. After a hard reset the bootloader sets 1.15 V itself: `vproc: Bringing 1150000uV into 1100000-1100000uV` stands at every start.
+
+| Test on the phone | Result |
+|---|---|
+| each step held still (governor `userspace`), seven changes, jumps over the middle step among them | the divider, the chip's applied values and a fixed loop agree every time: full, 0x50 and 0x60, 287 ms; half, 0x40 and 0x50, 575 ms; a quarter, 0x38 and 0x48, 1159 ms |
+| left alone for a minute | 99.4 % of the time at the lowest step, 20 changes |
+| four busy jobs | 819 MHz while they run, the lowest step again after them; a fixed loop begun at rest takes 339 ms against 287 ms at full speed |
+| ten minutes of load by turns (one to four busy jobs for 12 s, 8 s of rest), a 1 MB write with `fsync` each round | 30 rounds, 240 changes, no stalled core, no storage error, no line from the driver |
+| the draw, box 13 minutes up, dark, charging paused, four rounds of 25 s | 129.5 mA (127.7 to 131.6), 98.7 % of the time at the lowest step |
+| orderly restart with the lowest step held | back in 41 s, no error in the shutdown's kernel lines |
+| everything frozen (`kill -STOP -1`) with the lowest step held, so that the hardware watchdog resets the box at 0.95 V | back by itself, 1.15 V found and 1.10 V set at the start, no service crashed, Wi-Fi joined |
+
+Against that day's other figures: 161.5 mA as the bootloader leaves it, 152.4 mA with the cores at 1.10 V, 122 mA with the lowest step held by hand. The 7 mA between holding and governing are the short climbs when small chores wake the box. Not tested: days of running; a closed or warm place; what the climb's 50 ms mean to a service. Under full load the speed and the heat are as before (7.12).
+
 Measured, and not applied; each is a choice:
 
 | Trial | Draw |
@@ -929,7 +971,7 @@ Measured, and not applied; each is a choice:
 | 409 MHz at 0.95 V | 219 mA |
 | 409 MHz at 0.95 V, one core | 201 mA |
 
-- **A slower clock alone saves nothing**: an idle core already waits. The lower processor voltage saves about 27 mA, and the vendor's table allows it only at reduced speed (0.95 V up to 299 MHz, 1.15 V from 819 MHz).
+- **In these single runs a slower clock alone saved nothing**; the turns of 2026-12-11 above found 13 mA for it, and are the better measurement. The lower processor voltage saves about 27 mA, and the vendor's table allows it only at reduced speed (0.95 V up to 299 MHz, 1.00 V up to 442 MHz, 1.05 V up to 598 MHz, 1.10 V at 819 MHz; the bootloader's 1.15 V is the table's value for 1040 MHz).
 - The speed and voltage were set by hand: the clock divider at `0x10000008`, and the supply in the power-management chip through a test kernel that allows writing its registers (not kept). The memory supply of the cores follows by hand too, 100 mV above the processor's. The kernel has no driver that changes either while running; its processor-speed driver does not know this chip.
 - **On the battery:** 14 h 36 min from a full charge (4.10 V) to the switch-off at 3.40 V, idle, the screen asleep (2026-12-08). The earlier run, not from a full charge and at 312 mA, lasted 8 h 47 min. For the last 11.5 hours of the new run the box was away from its Wi-Fi network and searching; what that costs against resting on a known network is not measured.
 - Not measured: the graphics block, powered though unused, and the modem's supplies that are on.
@@ -984,6 +1026,8 @@ Measured, and not applied; each is a choice:
 | 7.0: `msdc_request_timeout: aborting cmd=25`, then `rcu_sched detected stalls` and a restart, after the screen's registers were touched | a register of the picture block read with its clock off; the core hangs with a storage write on it | rule 18 |
 | 7.0: battery voltage reads 5399835 | `vaux18: disabling`: the converter's supply is off, full scale is read | rule 15 |
 | 7.0, ready-built kernel: `UDC core: g1: couldn't find an available UDC or it's busy` | `g_cdc` holds the port | its serial port is used (7.4), or the own kernel without it (7.5) |
+| 7.0: the processor's supply `vproc` reads 600 mV, its memory's supply `vsram` reads as disabled | two wrong registers in the kernel's regulator table for the power-management chip | corrected by `kernel-drivers/apply.py` (7.12) |
+| `tools/mainline-kernel-build.sh` ends at once, with no kernel and no error | an apostrophe inside the script's single-quoted part, a comment's included | no apostrophes there |
 | 7.0: charger reports state 11 and `Not charging` after start | interrupt flags pending | the driver reads them (7.6) |
 | 7.0: cable pulled and plugged in again on a running phone: `Full` at about 3.6 V, the battery's current negative, the box empties with the cable in | the charger chip lost its settings with the cable; an earlier form of this driver wrote them at start only | the driver as it is here (7.6); with an older build a restart, or by hand `echo 4100000 > constant_charge_voltage; echo 1000000 > input_current_limit` |
 | 7.0: screen lit but black | the display block was reset by the kernel's power-on sequence | display domain deleted from the device tree (7.8) |
@@ -1071,7 +1115,7 @@ Both kernels:
 - That cron starts the log rotation by itself was seen on 2026-12-09 at 02:00 UTC (its status file rewritten); a rotation itself has not come due yet, the first being expected on 2026-12-14.
 - A network the box has not stored is typed on its glass (7.9a); until then, carried elsewhere, it joins nothing and is reached by the cable only. A stored network cannot be removed from the glass.
 - The service log shows the first start stage's output twice (7.15).
-- No way to change the processor speed while running: it stays at the bootloader's 819 MHz and 1.15 V, and the only guard against heat is the switch-off at 99 °C (7.12). Not measured in a closed or warm place. A lower voltage at reduced speed and fewer cores were measured (7.16) and not applied.
+- The processor never runs faster than the bootloader's 819 MHz, and nothing slows it down when it is hot: the only guard against heat is the switch-off at 99 °C (7.12). Not measured in a closed or warm place. The speed driver (7.16) has run for an hour, not for days. Fewer cores were measured (7.16) and not applied.
 - No battery percentage. The current gauge's scale is not checked against a meter.
 - The radio's power saving has had no soak test.
 - Over Wi-Fi the name `homemini.local` is not answered at the set-up Mac, and the fault is not in the box (traced 2026-12-09). The Mac's question arrives on the box's `wlan0`, and the box sends its answer there; asked directly at its Wi-Fi address the box's name service answers; plain broadcast and direct packets from the box reach the Mac. What does not reach the Mac over Wi-Fi are packets to the name service's group (`224.0.0.251`): none from the box and none from two other devices the box hears, in 30 seconds of listening at both ends; over the cable the same listener hears them. The Mac was on the 5 GHz band, the box on 2.4 GHz. Whether the router fails to pass such packets between its bands or the Mac's side drops them is not settled; the router's own name service does not know the box either. Until then the number on the box's screen is the way in over Wi-Fi; a fixed address by a reservation on the router would make it lasting.

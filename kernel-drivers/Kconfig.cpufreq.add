@@ -1,0 +1,7 @@
+config ARM_MT6735_CPUFREQ
+	bool "MediaTek MT6735 processor speed by the clock's divider"
+	depends on ARCH_MEDIATEK && REGULATOR && MFD_SYSCON
+	help
+	  Three speeds of the MT6735/MT6737 cores, switched by the clock's divider, each with
+	  its voltage of the cores' supply and of their memory's.
+

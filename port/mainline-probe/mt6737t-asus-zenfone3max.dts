@@ -300,6 +300,9 @@
  */
 &cpu0 {
 	next-level-cache = <&l2>;
+	/* for the speed driver: the cores' supply and their memory's */
+	proc-supply = <&mt6328_vproc_reg>;
+	sram-supply = <&mt6328_vsram_reg>;
 };
 
 / {
@@ -379,6 +382,12 @@
 &mt6328_vgp1_reg {
 	regulator-min-microvolt = <2800000>;
 	regulator-max-microvolt = <2800000>;
+};
+
+/* the cores' supply: the vendor's values from 205 MHz to 819 MHz; the bootloader leaves 1.15 V */
+&mt6328_vproc_reg {
+	regulator-min-microvolt = <950000>;
+	regulator-max-microvolt = <1100000>;
 };
 
 /*

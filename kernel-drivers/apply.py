@@ -143,4 +143,17 @@ edit("include/linux/mfd/mt6328/core.h", "MT6328_IRQ_STATUS_RTC = 9",
                 .replace("MT6328_IRQ_STATUS_ACCDET,", "MT6328_IRQ_STATUS_ACCDET = 12,")
                 .replace("MT6328_IRQ_STATUS_VCORE_OC,", "MT6328_IRQ_STATUS_VCORE_OC = 21,")
                 .replace("MT6328_IRQ_STATUS_VPA_OC,", "MT6328_IRQ_STATUS_VPA_OC = 24,"))
+# the power chip's regulator table: the processor supply's voltage was read from the amplifier supply's register
+edit("drivers/regulator/mt6328-regulator.c", "MT6328_VPROC_CON9, MT6328_VPROC_CON11, 0x7f",
+     lambda s: s.replace("MT6328_VPROC_CON9, MT6328_VPA_CON11, 0x7f", "MT6328_VPROC_CON9, MT6328_VPROC_CON11, 0x7f"))
+# and the memory supply's on-bit from another block's register (3.18: RG_VSRAM_EN in LDO_VSRAM_CON0)
+edit("drivers/regulator/mt6328-regulator.c", "ldo_volt_range1, MT6328_LDO_VSRAM_CON0, 1,",
+     lambda s: s.replace("ldo_volt_range1, MT6328_VSRAM_CON9, 1,", "ldo_volt_range1, MT6328_LDO_VSRAM_CON0, 1,"))
+# the processor's speed in three steps (7.0 has a speed driver for sister chips, not for this one)
+shutil.copy(os.path.join(here, "mt6735_cpufreq.c"), os.path.join(tree, "drivers/cpufreq"))
+speed = open(os.path.join(here, "Kconfig.cpufreq.add")).read()
+edit("drivers/cpufreq/Kconfig.arm", "ARM_MT6735_CPUFREQ",
+     lambda s: s.replace("config ARM_MEDIATEK_CPUFREQ\n", speed + "config ARM_MEDIATEK_CPUFREQ\n", 1))
+edit("drivers/cpufreq/Makefile", "mt6735_cpufreq",
+     lambda s: s + "obj-$(CONFIG_ARM_MT6735_CPUFREQ)\t+= mt6735_cpufreq.o\n")
 print("drivers in place")

@@ -11,11 +11,11 @@ The box's own screen, copied from its framebuffer on 2026-12-09. Two lines are b
 ## What comes out
 
 - **System:** Nura edge (the former postmarketOS; Alpine Linux underneath), OpenRC, managed over SSH.
-- **Kernel:** Linux 7.0.10 from the [mt6735-mainline](https://gitlab.com/mt6735-mainline/linux) tree, plus what that tree lacked for this phone and is written here: a device tree, four drivers, a start method for the processor cores, and MediaTek's Wi-Fi stack dragged forward by the hair from a 6.0 tree of another chip.
+- **Kernel:** Linux 7.0.10 from the [mt6735-mainline](https://gitlab.com/mt6735-mainline/linux) tree, plus what that tree lacked for this phone and is written here: a device tree, five drivers, a start method for the processor cores, and MediaTek's Wi-Fi stack dragged forward by the hair from a 6.0 tree of another chip.
 
 | | On kernel 7.0 |
 |---|---|
-| Processor | all four cores (the firmware starts one and wishes good luck with the rest) |
+| Processor | all four cores (the firmware starts one and wishes good luck with the rest); they slow down to a quarter of their speed, at a lower voltage, while the box waits |
 | Storage | internal flash, 22 GB free |
 | Wi-Fi | yes, joins by itself at every start; a new network is typed on the glass, a stored one chosen by a tap |
 | USB | a network and a serial port over the cable |
@@ -26,7 +26,7 @@ The box's own screen, copied from its framebuffer on 2026-12-09. Two lines are b
 | Clock | the clock chip, right from the first second (after a fix for the year 1968, no joke) |
 | Watchdog | hardware; a hung system restarts itself |
 | Firewall | nftables |
-| Draw | 177 mA idle; 14 h 36 min on the battery |
+| Draw | about 130 mA idle with the cores slowing down; 14 h 36 min on the battery, measured before that, at 177 mA |
 
 Not built, because a box on a shelf makes no calls: modem, sound, camera, 3D, Bluetooth, GPS, FM radio. The battery percentage is absent on purpose: the vendor's figure stands at 60 % for ever and means nothing, and an honest blank beats a confident lie.
 
@@ -63,6 +63,8 @@ Each line cost an evening or more. The full list with reasons is section 5 of th
 - **The watchdog's interrupt stays out of the device tree.** With it the kernel feeds the dog exactly as often as the dog bites.
 - **The charger chip forgets its settings the moment the cable goes.** A running phone plugged in again says "Full" at 3.6 V and quietly empties. The driver here writes them again; any other must too.
 - **A touch driver that powers its chip "only while somebody listens" powers it for ever**, because on a normal system somebody always listens. The input layer's `inhibited` file is the real switch.
+- **The kernel shows the cores' supply at 600 mV, and it lies.** Its table for the power chip reads another supply's register; a voltage set through it would land there too. Corrected here, and nothing about processor speed should be built before it.
+- **A slower clock alone saves little; the voltage it permits saves the rest.** Idle at a quarter speed and 0.95 V the box draws a fifth less. The vendor's table of speeds and voltages is in its 3.18 source, free for the reading.
 - **Two debug files must never be read on 7.0:** the clock summary and the register dumps. Each hangs a processor core.
 - **A locked Mac gives a freshly started phone no network over the cable** and says nothing about it.
 - **A kernel tree is not unpacked on a Mac's default filesystem.** Kernels are built in the container.
@@ -73,7 +75,7 @@ Each line cost an evening or more. The full list with reasons is section 5 of th
 |---|---|
 | [docs/GUIDE.md](docs/GUIDE.md) | the procedure, the ground rules, the table of symptoms, the open items, versions and sources |
 | [docs/ACCESS.md](docs/ACCESS.md) | how the finished box is reached |
-| [kernel-drivers/](kernel-drivers/) | charger (NCP1854), battery and gauge (MT6328), power-off, screen sleep, core start-up, temperature sensors, the clock fix; `apply.py` puts them into a kernel tree |
+| [kernel-drivers/](kernel-drivers/) | charger (NCP1854), battery and gauge (MT6328), power-off, screen sleep, processor speed, core start-up, temperature sensors, the clock fix; `apply.py` puts them into a kernel tree |
 | [kernel-wifi/](kernel-wifi/) | the Wi-Fi stack's patch for 7.0 |
 | [port/](port/) | the device package, the 3.18 kernel package with its patches, the device tree for 7.0 |
 | [tools/](tools/) | catching the phone at start, reading and writing it from a Mac, building kernels and boot images, flashing with a way back |

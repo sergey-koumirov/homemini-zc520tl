@@ -6,7 +6,7 @@ framebuffer: the glyphs of a console font, enlarged by whole factors. The consol
 put into graphics mode meanwhile, so that it does not draw over the picture.
 
 The screen's light goes off a minute after the last press of a button or touch of the glass;
-any button lights it.
+any button lights it, and a volume button puts a lit screen to sleep at once.
 
 Where the glass answers (kernel 7.0), a tap on the lit screen opens two pages for Wi-Fi: the
 stored networks, one tap to join one, and a new network typed on the glass. Nothing is searched
@@ -39,7 +39,8 @@ TOUCH = "/sys/bus/i2c/devices/*/input/input*/inhibited"
 LIT_SECONDS = 60
 # one event of an input device on a 64-bit system: the time in two words, type, code, value
 EVENT = struct.Struct("qqHHi")
-EV_SYN, EV_ABS = 0, 3
+EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
+VOLUME_KEYS = (114, 115)
 ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x35, 0x36, 0x39
 # the keyboard's three layers, ten keys a row; a space is no key
 KEYS = (("1234567890", "qwertyuiop", "asdfghjkl ", "zxcvbnm   "),
@@ -247,6 +248,11 @@ class Pages:
         self.name, self.secret, self.field, self.layer = "", "", "name", 0
 
 
+def presses(data):
+    """The codes of the keys that went down in a block of input events."""
+    return [code for _, _, kind, code, value in EVENT.iter_unpack(data) if kind == EV_KEY and value == 1]
+
+
 def nmcli(*args, wait=4):
     """Runs nmcli with a limit on its time; its output, or None when it failed."""
     try:
@@ -420,10 +426,16 @@ def main():
             lit = want
             light(lit)
         # five seconds, or until a button is pressed or the glass touched
-        pressed = select.select(list(buttons), [], [], 5)[0]
-        for fd in pressed:
+        awake = sleep = False
+        for fd in select.select(list(buttons), [], [], 5)[0]:
             data = os.read(fd, EVENT.size * 64)
-            if buttons[fd] in glass:
+            if buttons[fd] not in glass:
+                # a release is no press: it would light the screen a volume button has just put to sleep
+                keys = presses(data)
+                sleep = sleep or (lit and any(key in VOLUME_KEYS for key in keys))
+                awake = awake or bool(keys)
+            else:
+                awake = True
                 for x, y in touch.taps(data):
                     for top, bottom, tapped in ui.spots:
                         if top <= y < bottom:
@@ -440,8 +452,10 @@ def main():
                         touch.taps(os.read(fd, EVENT.size * 64))
                 except BlockingIOError:
                     pass
-            pressed = True
-        if pressed:
+            awake = True
+        if sleep:
+            dark_at = 0
+        elif awake:
             dark_at = time.monotonic() + LIT_SECONDS
 
 
