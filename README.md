@@ -65,6 +65,7 @@ Each line cost an evening or more. The full list with reasons is section 5 of th
 - **A touch driver that powers its chip "only while somebody listens" powers it for ever**, because on a normal system somebody always listens. The input layer's `inhibited` file is the real switch.
 - **The kernel shows the cores' supply at 600 mV, and it lies.** Its table for the power chip reads another supply's register; a voltage set through it would land there too. Corrected here, and nothing about processor speed should be built before it.
 - **A slower clock alone saves little; the voltage it permits saves the rest.** Idle at a quarter speed and 0.95 V the box draws a fifth less. The vendor's table of speeds and voltages is in its 3.18 source, free for the reading.
+- **The stock device tree's idle states are a trap on 7.0.** Given to the kernel, the firmware's sleep call never comes back and the phone restarts in a loop half a second into its start. The vendor's kernel does not use them either.
 - **Two debug files must never be read on 7.0:** the clock summary and the register dumps. Each hangs a processor core.
 - **A locked Mac gives a freshly started phone no network over the cable** and says nothing about it.
 - **A kernel tree is not unpacked on a Mac's default filesystem.** Kernels are built in the container.

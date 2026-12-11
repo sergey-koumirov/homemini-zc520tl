@@ -785,12 +785,13 @@ Tested on the phone: dark after a minute, each volume button lights it. The slee
 A network is added and chosen on the glass, by the same program that draws the status (`homemini-status.py`). Nothing is searched for: the name is typed.
 
 - **Getting there:** a button lights the screen; the Wi-Fi line of the status page stands in brackets, and a tap anywhere opens the page of stored networks.
-- **Stored networks:** one line each, the joined one marked `>`. A tap on another joins it and makes it the preferred one from then on (`connection.autoconnect-priority`); the box goes on joining by itself whichever stored network it sees. `[ new ]` opens the second page.
+- **Stored networks:** one line each, the joined one marked `>`. A tap on another joins it and makes it the preferred one from then on (`connection.autoconnect-priority`); the box goes on joining by itself whichever stored network it sees. `[ new ]` opens the second page. `[ forget ]`, then a tap on a name, removes that network from the box (`forgot`); the joined one stays and answers `in use`, since without it the box is reached by the cable only. `[ forget ]` again calls it off.
 - **A new network:** two lines, `name` and `pass`; a tap on one makes it the line typed into. The keyboard has three layers (small letters, capitals, signs) behind the key `aA#`, digits on each of the first two, and `space` and `del`. The passphrase is shown as typed. An empty one means a network without a passphrase.
 - **Only what worked is stored.** `[ join ]` first has the radio look around afresh (3 seconds): a name it does not see gets `not found`, and the network the box is on is left alone. A name it sees is tried for 30 seconds under a trial name. If it worked, the entry takes the network's name and replaces an older one of that name. If not, the trial is deleted, the page says `not joined` with the typed text kept, and the box goes back to the network it had.
 - **In the dark nothing is kept:** a minute after the last touch the screen goes off, what was typed is dropped and the status page is back.
 - **Speed:** a page of keys is drawn in 45 ms after a key (819 MHz), its first drawing takes 265 ms; the drawn lines are kept between taps.
-- **Limits:** no forgetting of a network from the screen (`nmcli connection delete id <name>` over SSH); no hidden networks; names only of the keyboard's characters; the passphrase passes to `nmcli` as an argument, readable in the process list for the seconds the attempt takes.
+- **Limits:** the joined network is not forgotten from the screen (`nmcli connection delete id <name>` over SSH, or another one joined first); no hidden networks; names only of the keyboard's characters; the passphrase passes to `nmcli` as an argument, readable in the process list for the seconds the attempt takes.
+- **Tested, the forgetting (2026-12-11):** by the page script without the phone; on the phone by the program's own page code and the real `nmcli`, with a throwaway stored network: the joined one `in use` and still stored, the throwaway `forgot` and gone from the list, the box still joined. The same taps on the program before it left the page and removed nothing. Not yet by a finger.
 - **Tested:** the pages and the taps without the phone, by a script that draws them with the phone's font and sends taps through the page logic. The joining itself on the phone, by the program's own code with a second network (2026-12-10): a name that is not there, `not found` after 3.3 s; a wrong passphrase, `not joined` after 13.3 s, nothing stored, the box back on its network; the right one, `joined` after 3.7 s (11.6 s with the look around) and stored; the same name typed again, still one entry; from one stored network to the other and back, 3.5 s each. By a finger on the pages: the name with its capital and the passphrase typed, `[ join ]`, joined and stored, the new network preferred. Not tested by finger: the tap on a stored network, and a wrong passphrase. A first try by finger, before the fresh look existed, ended in `not joined` at once, with no attempt in the system's log: the name was not in the radio's list at that moment, or not typed as it is written — which of the two is not known. The fresh look and the `not found` answer came from it.
 
 ### 7.10 Wi-Fi
@@ -958,11 +959,22 @@ A waiting box at 205 MHz and 0.95 V draws 33 mA less than at its present setting
 
 Against that day's other figures: 161.5 mA as the bootloader leaves it, 152.4 mA with the cores at 1.10 V, 122 mA with the lowest step held by hand. The 7 mA between holding and governing are the short climbs when small chores wake the box. Not tested: days of running; a closed or warm place; what the climb's 50 ms mean to a service. Under full load the speed and the heat are as before (7.12).
 
+**One core against four, under the speed driver (2026-12-11, not applied).** Cores 1 to 3 switched off and on again in turns (`/sys/devices/system/cpu/cpuN/online`; a core that is off has its power cut by the start method, 7.11), dark and settled, charging paused, four rounds of 25 s each:
+
+| Setting | Mean draw | Lowest reading |
+|---|---|---|
+| four cores | 125.4 mA (119.1 to 135.9) | 107 to 109 mA |
+| one core | 108.9 mA (104.6 to 114.1) | 94 to 95 mA |
+
+About 16 mA, an eighth, for three quarters of the box's strength under load. The 31 mA of 2026-12-08 below were measured at full speed and 1.15 V and no longer hold.
+
+**Waiting cores are not powered off, and the firmware's way to it hangs the box (2026-12-11).** The kernel has no idle driver here (`/sys/devices/system/cpu/cpuidle/current_driver`: `none`): a waiting core stops its clock and keeps its power. The stock device tree names two deeper states for the firmware's `CPU_SUSPEND` call (a core: parameter `0x10000`, 600 µs in and out; all cores: `0x1010000`). A trial kernel was given the first of them for all four cores, with one line changed so that the kernel's driver for such states accepts cores started by this project's method. It fell silent 0.47 s into its start, without a message, and restarted in a loop; the flash tool wrote the known-good image back. The vendor's kernel does not use these states either: its own idle driver (`cpuidle-mt6735.c`) reaches the deep states through the chip's power controller and that controller's firmware program, and only with one core left running. Nothing of that exists for 7.0. The 16 mA above are the most that powering waiting cores off could gain.
+
 Measured, and not applied; each is a choice:
 
 | Trial | Draw |
 |---|---|
-| cores running: 4, 3, 2, 1 | 240, 230, 213, 209 mA |
+| cores running: 4, 3, 2, 1 (at full speed and 1.15 V; overtaken, see above) | 240, 230, 213, 209 mA |
 | 819 MHz at 1.15 V (as started) | 248 mA |
 | 409 MHz at 1.15 V | 244 mA |
 | 205 MHz at 1.15 V | 263 mA |
@@ -972,7 +984,7 @@ Measured, and not applied; each is a choice:
 | 409 MHz at 0.95 V, one core | 201 mA |
 
 - **In these single runs a slower clock alone saved nothing**; the turns of 2026-12-11 above found 13 mA for it, and are the better measurement. The lower processor voltage saves about 27 mA, and the vendor's table allows it only at reduced speed (0.95 V up to 299 MHz, 1.00 V up to 442 MHz, 1.05 V up to 598 MHz, 1.10 V at 819 MHz; the bootloader's 1.15 V is the table's value for 1040 MHz).
-- The speed and voltage were set by hand: the clock divider at `0x10000008`, and the supply in the power-management chip through a test kernel that allows writing its registers (not kept). The memory supply of the cores follows by hand too, 100 mV above the processor's. The kernel has no driver that changes either while running; its processor-speed driver does not know this chip.
+- The speed and voltage were set by hand: the clock divider at `0x10000008`, and the supply in the power-management chip through a test kernel that allows writing its registers (not kept). The memory supply of the cores follows by hand too, 100 mV above the processor's. At that time the kernel had no driver that changed either while running; since 2026-12-11 it has one (above).
 - **On the battery:** 14 h 36 min from a full charge (4.10 V) to the switch-off at 3.40 V, idle, the screen asleep (2026-12-08). The earlier run, not from a full charge and at 312 mA, lasted 8 h 47 min. For the last 11.5 hours of the new run the box was away from its Wi-Fi network and searching; what that costs against resting on a known network is not measured.
 - Not measured: the graphics block, powered though unused, and the modem's supplies that are on.
 
@@ -1028,6 +1040,7 @@ Measured, and not applied; each is a choice:
 | 7.0, ready-built kernel: `UDC core: g1: couldn't find an available UDC or it's busy` | `g_cdc` holds the port | its serial port is used (7.4), or the own kernel without it (7.5) |
 | 7.0: the processor's supply `vproc` reads 600 mV, its memory's supply `vsram` reads as disabled | two wrong registers in the kernel's regulator table for the power-management chip | corrected by `kernel-drivers/apply.py` (7.12) |
 | `tools/mainline-kernel-build.sh` ends at once, with no kernel and no error | an apostrophe inside the script's single-quoted part, a comment's included | no apostrophes there |
+| 7.0: an idle state added to the device tree for the firmware's `CPU_SUSPEND`: the kernel falls silent half a second into its start | the firmware's call does not come back on this phone | no `idle-states` in the device tree (7.16) |
 | 7.0: charger reports state 11 and `Not charging` after start | interrupt flags pending | the driver reads them (7.6) |
 | 7.0: cable pulled and plugged in again on a running phone: `Full` at about 3.6 V, the battery's current negative, the box empties with the cable in | the charger chip lost its settings with the cable; an earlier form of this driver wrote them at start only | the driver as it is here (7.6); with an older build a restart, or by hand `echo 4100000 > constant_charge_voltage; echo 1000000 > input_current_limit` |
 | 7.0: screen lit but black | the display block was reset by the kernel's power-on sequence | display domain deleted from the device tree (7.8) |
@@ -1113,9 +1126,9 @@ Both kernels:
 - Power-off with the cable in is a restart.
 - Whether the link to the radio really sleeps between transfers is not measured.
 - That cron starts the log rotation by itself was seen on 2026-12-09 at 02:00 UTC (its status file rewritten); a rotation itself has not come due yet, the first being expected on 2026-12-14.
-- A network the box has not stored is typed on its glass (7.9a); until then, carried elsewhere, it joins nothing and is reached by the cable only. A stored network cannot be removed from the glass.
+- A network the box has not stored is typed on its glass (7.9a); until then, carried elsewhere, it joins nothing and is reached by the cable only. The joined network cannot be removed from the glass.
 - The service log shows the first start stage's output twice (7.15).
-- The processor never runs faster than the bootloader's 819 MHz, and nothing slows it down when it is hot: the only guard against heat is the switch-off at 99 °C (7.12). Not measured in a closed or warm place. The speed driver (7.16) has run for an hour, not for days. Fewer cores were measured (7.16) and not applied.
+- The processor never runs faster than the bootloader's 819 MHz, and nothing slows it down when it is hot: the only guard against heat is the switch-off at 99 °C (7.12). Not measured in a closed or warm place. The speed driver (7.16) has run for an hour, not for days. One core instead of four saves 16 mA (7.16) and is not applied. Waiting cores keep their power: the firmware's idle states hang the box (7.16).
 - No battery percentage. The current gauge's scale is not checked against a meter.
 - The radio's power saving has had no soak test.
 - Over Wi-Fi the name `homemini.local` is not answered at the set-up Mac, and the fault is not in the box (traced 2026-12-09). The Mac's question arrives on the box's `wlan0`, and the box sends its answer there; asked directly at its Wi-Fi address the box's name service answers; plain broadcast and direct packets from the box reach the Mac. What does not reach the Mac over Wi-Fi are packets to the name service's group (`224.0.0.251`): none from the box and none from two other devices the box hears, in 30 seconds of listening at both ends; over the cable the same listener hears them. The Mac was on the 5 GHz band, the box on 2.4 GHz. Whether the router fails to pass such packets between its bands or the Mac's side drops them is not settled; the router's own name service does not know the box either. Until then the number on the box's screen is the way in over Wi-Fi; a fixed address by a reservation on the router would make it lasting.

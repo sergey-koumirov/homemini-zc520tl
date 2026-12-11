@@ -244,7 +244,7 @@ class Pages:
 
     def go(self, page):
         """Another page; what was typed is dropped."""
-        self.page, self.note = page, ""
+        self.page, self.note, self.forget = page, "", False
         self.name, self.secret, self.field, self.layer = "", "", "name", 0
 
 
@@ -320,20 +320,36 @@ def spot(screen, font, ui, text, pad, tapped):
 
 
 def draw_saved(screen, font, ui):
-    def joining(name, active):
-        if not active:
-            ui.todo = ("saved", name)
+    def chosen(name, active):
+        if not ui.forget:
+            if not active:
+                ui.todo = ("saved", name)
+        elif active:
+            # without the network it stands on, the box is reached by the cable only
+            ui.forget, ui.note = False, "in use"
+        else:
+            gone = nmcli("connection", "delete", "id", name) is not None
+            ui.forget, ui.note = False, "forgot" if gone else "not forgotten"
+
+    def bottom(x):
+        if x < 240:
+            ui.go("new")
+        elif x < 480:
+            ui.forget = not ui.forget
+            ui.note = "tap a name to forget it" if ui.forget else ""
+        else:
+            ui.go("status")
 
     screen.gap(40)
     screen.text(font, "saved networks", 2)
     screen.gap(30)
     for name, active in saved()[:7]:
         spot(screen, font, ui, ("> " if active else "  ") + name, 22,
-             lambda x, name=name, active=active: joining(name, active))
+             lambda x, name=name, active=active: chosen(name, active))
     screen.gap(1000 - len(screen.lines))
     screen.text(font, ui.note, 2)
     screen.gap(1120 - len(screen.lines))
-    spot(screen, font, ui, "[ new ]      [ back ]", 30, lambda x: ui.go("new" if x < 360 else "status"))
+    spot(screen, font, ui, "[ new ]    [ forget ]    [ back ]", 30, bottom)
     screen.show()
 
 
